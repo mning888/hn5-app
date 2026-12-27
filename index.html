@@ -624,8 +624,8 @@ function nextPrediction(playKey,forms,mode){
 }
 
 /* ===================== 顶栏 / 监控状态 ===================== */
-/* 电脑端心跳推送约 4 分钟一次（有去重），离线判定放宽到 7 分钟，避免误报离线 */
-function monitorAlive(){if(LIVE.monitor&&LIVE.monitor.alive===false)return false;const t=Date.parse((LIVE.updated||'').replace(' ','T')+'+08:00');return isFinite(t)&&(Date.now()-t<420000);}
+/* 电脑端心跳最多约 6 分钟一次（有去重），离线判定放宽到 8 分钟，避免误报离线 */
+function monitorAlive(){if(LIVE.monitor&&LIVE.monitor.alive===false)return false;const t=Date.parse((LIVE.updated||'').replace(' ','T')+'+08:00');return isFinite(t)&&(Date.now()-t<480000);}
 function lcName(){return MODE_NAME[S.mode]||S.mode;}
 function refreshTop(){
   const alive=monitorAlive();
