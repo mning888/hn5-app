@@ -466,6 +466,11 @@ const n0=n=>Number(n||0).toLocaleString('zh-CN');
 function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('on');clearTimeout(t._tm);t._tm=setTimeout(()=>t.classList.remove('on'),2200);}
 
 let LIVE=window.HN_LIVE||null;
+// 上次同步到的最新数据存在本地：首屏立即可用（比 GitHub Pages 上可能滞后的 data.js 更新），离线也能看
+try{
+  const cached=JSON.parse(localStorage.getItem('hn_live_cache_v1')||'null');
+  if(cached&&cached.latest&&LIVE&&String(cached.updated||'')>String(LIVE.updated||''))LIVE=cached;
+}catch(e){}
 if(!LIVE){document.body.innerHTML='<div style="padding:40px;color:#f76b6b;font-family:sans-serif">未找到 data.js：请先运行 <b>python hn_monitor.py --once</b> 生成数据，再刷新本页。</div>';throw new Error('no data');}
 
 const OPP={大大:'小小',大小:'小大',小大:'大小',小小:'大大',单单:'双双',单双:'双单',双单:'单双',双双:'单单'};
@@ -619,7 +624,8 @@ function nextPrediction(playKey,forms,mode){
 }
 
 /* ===================== 顶栏 / 监控状态 ===================== */
-function monitorAlive(){if(LIVE.monitor&&LIVE.monitor.alive===false)return false;const t=Date.parse((LIVE.updated||'').replace(' ','T')+'+08:00');return isFinite(t)&&(Date.now()-t<240000);}
+/* 电脑端心跳推送约 4 分钟一次（有去重），离线判定放宽到 7 分钟，避免误报离线 */
+function monitorAlive(){if(LIVE.monitor&&LIVE.monitor.alive===false)return false;const t=Date.parse((LIVE.updated||'').replace(' ','T')+'+08:00');return isFinite(t)&&(Date.now()-t<420000);}
 function lcName(){return MODE_NAME[S.mode]||S.mode;}
 function refreshTop(){
   const alive=monitorAlive();
@@ -973,30 +979,25 @@ function boot(){
     if(BT_RES)renderBtResult();
   }));
   window.addEventListener('resize',()=>{if(BT_RES)drawEquity(BT_RES,PLAYS.find(p=>p.key===S.play));});
-  // 自动刷新（每 10 秒拉 raw 实时数据，滞后时用 API 补实时，同源兜底）
-  setInterval(pollData,10000);
+  // 自动刷新：见下方 pollData（电脑本地读磁盘 data.js；手机走 GitHub 提交 sha，绕开 CDN 缓存）
+  setInterval(pollData,5000);
+  pollData(true);
 }
-const API_URL='https://api.github.com/repos/mning888/hn5-app/contents/data.js';
+/* ===================== 同步策略 =====================
+   痛点：raw.githubusercontent.com / GitHub Pages 均有 5~10 分钟 CDN 缓存且忽略查询串，
+   直接轮询 data.js 最坏能落后整整一期；匿名 GitHub API 60 次/小时又会被限流。
+   方案：
+   - 电脑端(file://)：监控每 8 秒写本地 data.js，直接读磁盘，零延迟、不依赖网络。
+   - 手机端(https)：开奖窗口(每 5 分钟的 :08/:22/:40 秒)查一次 git ref 拿最新提交 sha
+     （约 3 次/期 ≈ 36 次/小时，控制在上限内），再用 raw/<sha>/data.js 拉取——
+     每个 sha 的 URL 从未被 CDN 缓存过，内容保证最新；非开奖时段不轮询，省电省流量。
+   - 限流/断网时退回 raw/main/data.js，并能降级到上次缓存在 localStorage 的数据。 */
+const IS_LOCAL=location.protocol==='file:';
+const API_REF='https://api.github.com/repos/mning888/hn5-app/git/ref/heads/main';
 const RAW_DATA='https://raw.githubusercontent.com/mning888/hn5-app/main/data.js';
-let API_COOLDOWN=0;
-let LAST_API_TS=0;
-function parseLive(text){
-  const i=text.indexOf('=');
-  return JSON.parse(text.slice(i>=0?i+1:0).trim().replace(/;$/,''));
-}
-function apiLive(){
-  if(Date.now()<API_COOLDOWN)return Promise.reject(new Error('cooldown'));
-  return fetch(API_URL+'?_='+Date.now(),{cache:'no-store'})
-    .then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
-    .then(j=>{
-      const raw=String(j.content||'').replace(/\s/g,'');
-      const txt=new TextDecoder('utf-8').decode(Uint8Array.from(atob(raw),c=>c.charCodeAt(0)));
-      return parseLive(txt);
-    }).catch(e=>{
-      if(/403|rate limit/i.test(String(e)))API_COOLDOWN=Date.now()+10*60*1000;
-      throw e;
-    });
-}
+const rawBySha=sha=>'https://raw.githubusercontent.com/mning888/hn5-app/'+sha+'/data.js';
+let LAST_SHA='';try{LAST_SHA=localStorage.getItem('hn_last_sha')||'';}catch(e){}
+let API_COOLDOWN=0,LAST_PROBE=0,LAST_RAW=0,PROBE_DONE_AT=-1,POLLING=false;
 function scriptLive(url,ms){
   return new Promise((res,rej)=>{
     const s=document.createElement('script');
@@ -1007,33 +1008,72 @@ function scriptLive(url,ms){
     document.head.appendChild(s);
   });
 }
+function saveCache(){try{localStorage.setItem('hn_live_cache_v1',JSON.stringify(LIVE));}catch(e){}}
 function applyLive(nl,had,prevIssue){
-  if(!nl||nl.updated===had)return;
+  if(!nl||!nl.latest||nl.updated===had)return false;
   if(nl.latest.issue!==prevIssue)toast('新开奖 '+nl.latest.issue+'，正在刷新数据…');
   LIVE=nl;
   DRAWS=(LIVE.draws||[]).map(([issue,code])=>({issue,code:String(code)})).sort((a,b)=>cmpIssue(a.issue,b.issue));
   LATEST=DRAWS[DRAWS.length-1];
   refreshTop();renderMon();renderDash();renderPlan();
+  saveCache();
+  return true;
 }
-function pollData(){
-  const had=LIVE.updated;
+function inDrawSlot(){
+  const now=Date.now(),period=300000,bid=Math.floor(now/period),into=(now%period)/1000;
+  if(bid===PROBE_DONE_AT)return false;
+  return (into>=8&&into<13)||(into>=22&&into<27)||(into>=40&&into<46);
+}
+function apiSha(){
+  return fetch(API_REF+'?_='+Date.now(),{cache:'no-store',headers:{'Accept':'application/vnd.github+json'}})
+    .then(r=>{
+      if(r.status===403||r.status===429){API_COOLDOWN=Date.now()+15*60*1000;throw new Error('rate limit');}
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      return r.json();
+    }).then(j=>{const sha=j&&j.object&&j.object.sha;if(!sha)throw new Error('no sha');return sha;});
+}
+function fallbackRaw(prevIssue){
+  const now=Date.now();
+  if(now-LAST_RAW<300000)return Promise.resolve(false);
+  LAST_RAW=now;
+  return scriptLive(RAW_DATA+'?_='+now,3500).then(nl=>{applyLive(nl,LIVE.updated,prevIssue);return true;}).catch(()=>false);
+}
+function pollLocal(){
+  const had=LIVE.updated,prev=LIVE.latest.issue;
+  return scriptLive('data.js?_='+Date.now(),2500).then(nl=>{applyLive(nl,had,prev);}).catch(()=>{});
+}
+function pollRemote(){
   const prevIssue=LIVE.latest.issue;
-  return scriptLive(RAW_DATA+'?_='+Date.now(),3500)
-    .catch(()=>scriptLive('data.js?_='+Date.now(),3500))
-    .then(nl=>{
-      if(!nl)return;
-      const t=Date.parse((nl.updated||'').replace(' ','T')+'+08:00');
-      const stale=!isFinite(t)||(Date.now()-t>60000);
-      if(!stale||Date.now()<API_COOLDOWN||Date.now()-LAST_API_TS<70000){
-        applyLive(nl,had,prevIssue);
-        return;
-      }
-      LAST_API_TS=Date.now();
-      return apiLive().catch(()=>nl).then(fresh=>{
-        const best=(fresh&&String(fresh.updated)>String(nl.updated))?fresh:nl;
-        applyLive(best,had,prevIssue);
-      });
-    }).catch(()=>{});
+  const markDone=(changed)=>{
+    const now=Date.now(),into=(now%300000)/1000;
+    if(changed||into>=40)PROBE_DONE_AT=Math.floor(now/300000);
+  };
+  if(Date.now()<API_COOLDOWN){markDone(false);return fallbackRaw(prevIssue);}
+  return apiSha().then(sha=>{
+    if(sha===LAST_SHA){markDone(false);return false;}
+    return scriptLive(rawBySha(sha)+'?_='+Date.now(),3500).then(nl=>{
+      if(!nl||!nl.latest)return false;
+      LAST_SHA=sha;try{localStorage.setItem('hn_last_sha',sha);}catch(e){}
+      const changed=applyLive(nl,LIVE.updated,prevIssue)&&nl.latest.issue!==prevIssue;
+      markDone(changed);
+      return changed;
+    });
+  }).catch(()=>{markDone(false);return fallbackRaw(prevIssue);});
+}
+function pollData(force){
+  if(IS_LOCAL){
+    // 电脑端：优先读本地磁盘 data.js；本地文件明显过期（如打开的是旧副本/监控没开）再走云端
+    return pollLocal().then(()=>{
+      const t=Date.parse((LIVE.updated||'').replace(' ','T')+'+08:00');
+      const now=Date.now();
+      if((!isFinite(t)||now-t>600000)&&now-LAST_PROBE>60000){LAST_PROBE=now;return pollRemote();}
+    });
+  }
+  const now=Date.now();
+  if(!(force&&now-LAST_PROBE>15000)&&!inDrawSlot())return;
+  if(POLLING)return;
+  POLLING=true;LAST_PROBE=now;
+  return pollRemote().then(r=>{POLLING=false;return r;},()=>{POLLING=false;});
 }
 boot();
 let WAS_ONLINE=null;
@@ -1044,8 +1084,8 @@ function syncStatus(){
   WAS_ONLINE=on;
   refreshTop();
 }
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)Promise.resolve(pollData()).then(syncStatus);});
-window.addEventListener('online',()=>{Promise.resolve(pollData()).then(syncStatus);});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)Promise.resolve(pollData(true)).then(syncStatus);});
+window.addEventListener('online',()=>{Promise.resolve(pollData(true)).then(syncStatus);});
 window.addEventListener('offline',()=>{syncStatus();});
 setInterval(syncStatus,15000);
 </script>

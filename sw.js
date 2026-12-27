@@ -1,6 +1,6 @@
 // 河内5分彩 PWA service worker
 // 外壳缓存优先（秒开、离线可用），data.js 永远网络优先（拿最新开奖），失败才回退缓存。
-const SHELL_CACHE = 'hn5-shell-v5';
+const SHELL_CACHE = 'hn5-shell-v6';
 const SHELL = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
@@ -30,7 +30,7 @@ self.addEventListener('fetch', e => {
           caches.open(SHELL_CACHE).then(c => c.put('./index.html', copy));
         }
         return resp;
-      }).catch(() => caches.match('./index.html') || caches.match('./'))
+      }).catch(() => caches.match('./index.html').then(r => r || caches.match('./')))
     );
     return;
   }
