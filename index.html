@@ -619,7 +619,7 @@ function nextPrediction(playKey,forms,mode){
 }
 
 /* ===================== 顶栏 / 监控状态 ===================== */
-function monitorAlive(){const t=Date.parse((LIVE.updated||'').replace(' ','T'));return isFinite(t)&&(Date.now()-t<150000);}
+function monitorAlive(){const t=Date.parse((LIVE.updated||'').replace(' ','T')+'+08:00');return isFinite(t)&&(Date.now()-t<240000);}
 function lcName(){return MODE_NAME[S.mode]||S.mode;}
 function refreshTop(){
   const alive=monitorAlive();
