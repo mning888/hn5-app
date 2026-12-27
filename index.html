@@ -973,27 +973,32 @@ function boot(){
     if(BT_RES)renderBtResult();
   }));
   window.addEventListener('resize',()=>{if(BT_RES)drawEquity(BT_RES,PLAYS.find(p=>p.key===S.play));});
-  // 自动刷新 data.js（每 30 秒探测更新）
-  setInterval(pollData,30000);
+  // 自动刷新 data.js（每 20 秒探测更新，优先 raw 绕过 Pages CDN 缓存）
+  setInterval(pollData,20000);
+}
+const RAW_DATA='https://raw.githubusercontent.com/mning888/hn5-app/main/data.js';
+function applyLive(nl,had,prevIssue){
+  if(!nl||nl.updated===had)return;
+  if(nl.latest.issue!==prevIssue)toast('新开奖 '+nl.latest.issue+'，正在刷新数据…');
+  LIVE=nl;
+  DRAWS=(LIVE.draws||[]).map(([issue,code])=>({issue,code:String(code)})).sort((a,b)=>cmpIssue(a.issue,b.issue));
+  LATEST=DRAWS[DRAWS.length-1];
+  refreshTop();renderMon();renderDash();renderPlan();
 }
 function pollData(){
   const had=LIVE.updated;
   const prevIssue=LIVE.latest.issue;
   const s=document.createElement('script');
-  s.src='data.js?_='+Date.now();
-  s.onload=()=>{
+  s.src=RAW_DATA+'?_='+Date.now();
+  s.onload=()=>{s.remove();applyLive(window.HN_LIVE,had,prevIssue);};
+  s.onerror=()=>{
     s.remove();
-    const nl=window.HN_LIVE;
-    if(!nl||nl.updated===had)return;
-    if(nl.latest.issue!==prevIssue){
-      toast('新开奖 '+nl.latest.issue+'，正在刷新数据…');
-      setTimeout(()=>location.reload(),500);
-      return;
-    }
-    LIVE=nl;
-    refreshTop();renderMon();renderDash();renderPlan();
+    const f=document.createElement('script');
+    f.src='data.js?_='+Date.now();
+    f.onload=()=>{f.remove();applyLive(window.HN_LIVE,had,prevIssue);};
+    f.onerror=()=>f.remove();
+    document.head.appendChild(f);
   };
-  s.onerror=()=>{s.remove();};
   document.head.appendChild(s);
 }
 boot();
