@@ -973,39 +973,29 @@ function boot(){
     if(BT_RES)renderBtResult();
   }));
   window.addEventListener('resize',()=>{if(BT_RES)drawEquity(BT_RES,PLAYS.find(p=>p.key===S.play));});
-  // 自动刷新（每 10 秒用无缓存 atom 探测新提交，开奖后直取实时数据）
+  // 自动刷新（每 10 秒拉 raw 实时数据，滞后时用 API 补实时，同源兜底）
   setInterval(pollData,10000);
 }
-const ATOM_URL='https://github.com/mning888/hn5-app/commits/main.atom';
 const API_URL='https://api.github.com/repos/mning888/hn5-app/contents/data.js';
 const RAW_DATA='https://raw.githubusercontent.com/mning888/hn5-app/main/data.js';
-let LAST_COMMIT='';
 let API_COOLDOWN=0;
-function fetchText(url,ms){
-  return new Promise((res,rej)=>{
-    const ctl=new AbortController();
-    const t=setTimeout(()=>{ctl.abort();rej(new Error('timeout'));},ms);
-    fetch(url,{cache:'no-store',signal:ctl.signal})
-      .then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})
-      .then(x=>{clearTimeout(t);res(x);})
-      .catch(e=>{clearTimeout(t);rej(e);});
-  });
-}
+let LAST_API_TS=0;
 function parseLive(text){
   const i=text.indexOf('=');
   return JSON.parse(text.slice(i>=0?i+1:0).trim().replace(/;$/,''));
 }
 function apiLive(){
   if(Date.now()<API_COOLDOWN)return Promise.reject(new Error('cooldown'));
-  return fetchText(API_URL+'?_='+Date.now(),5000).then(t=>{
-    const j=JSON.parse(t);
-    const raw=String(j.content||'').replace(/\s/g,'');
-    const txt=new TextDecoder('utf-8').decode(Uint8Array.from(atob(raw),c=>c.charCodeAt(0)));
-    return parseLive(txt);
-  }).catch(e=>{
-    if(/403|rate limit/i.test(String(e)))API_COOLDOWN=Date.now()+10*60*1000;
-    throw e;
-  });
+  return fetch(API_URL+'?_='+Date.now(),{cache:'no-store'})
+    .then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.json();})
+    .then(j=>{
+      const raw=String(j.content||'').replace(/\s/g,'');
+      const txt=new TextDecoder('utf-8').decode(Uint8Array.from(atob(raw),c=>c.charCodeAt(0)));
+      return parseLive(txt);
+    }).catch(e=>{
+      if(/403|rate limit/i.test(String(e)))API_COOLDOWN=Date.now()+10*60*1000;
+      throw e;
+    });
 }
 function scriptLive(url,ms){
   return new Promise((res,rej)=>{
@@ -1025,34 +1015,25 @@ function applyLive(nl,had,prevIssue){
   LATEST=DRAWS[DRAWS.length-1];
   refreshTop();renderMon();renderDash();renderPlan();
 }
-function raceLive(useApi){
-  const list=useApi?[apiLive(),scriptLive(RAW_DATA+'?_='+Date.now(),3500),scriptLive('data.js?_='+Date.now(),3500)]
-                   :[scriptLive(RAW_DATA+'?_='+Date.now(),3500),scriptLive('data.js?_='+Date.now(),3500)];
-  return Promise.allSettled(list).then(rs=>{
-    let best=null;
-    for(const r of rs)if(r.status==='fulfilled'&&r.value&&r.value.updated)
-      if(!best||String(r.value.updated)>String(best.updated))best=r.value;
-    return best;
-  });
-}
 function pollData(){
   const had=LIVE.updated;
   const prevIssue=LIVE.latest.issue;
-  return fetchText(ATOM_URL+'?_='+Date.now(),4000).then(txt=>{
-    const m=txt.match(/<updated>([^<]+)<\/updated>/);
-    const commit=m?m[1]:'';
-    if(!commit||commit===LAST_COMMIT)return;
-    const em=txt.match(/<entry>[\s\S]*?<title>\s*data:\s*(\d{8}-\d+)\s+(\d+)\s*<\/title>/);
-    const atomIssue=em?em[1]:'';
-    const isNewDraw=atomIssue&&atomIssue!==prevIssue;
-    const ageMs=Date.now()-(Date.parse((had||'').replace(' ','T')+'+08:00')||0);
-    if(!isNewDraw&&ageMs<90000)return;  // 心跳提交且数据仍新鲜，无需拉取
-    return raceLive(isNewDraw).then(nl=>{
+  return scriptLive(RAW_DATA+'?_='+Date.now(),3500)
+    .catch(()=>scriptLive('data.js?_='+Date.now(),3500))
+    .then(nl=>{
       if(!nl)return;
-      LAST_COMMIT=commit;
-      applyLive(nl,had,prevIssue);
-    });
-  }).catch(()=>{});
+      const t=Date.parse((nl.updated||'').replace(' ','T')+'+08:00');
+      const stale=!isFinite(t)||(Date.now()-t>60000);
+      if(!stale||Date.now()<API_COOLDOWN||Date.now()-LAST_API_TS<70000){
+        applyLive(nl,had,prevIssue);
+        return;
+      }
+      LAST_API_TS=Date.now();
+      return apiLive().catch(()=>nl).then(fresh=>{
+        const best=(fresh&&String(fresh.updated)>String(nl.updated))?fresh:nl;
+        applyLive(best,had,prevIssue);
+      });
+    }).catch(()=>{});
 }
 boot();
 </script>
