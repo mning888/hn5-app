@@ -1008,6 +1008,19 @@ function scriptLive(url,ms){
     document.head.appendChild(s);
   });
 }
+/* 云端 data.js 必须用 fetch 读取：raw.githubusercontent.com 返回
+   Content-Type: text/plain + X-Content-Type-Options: nosniff，<script> 加载会被浏览器拒绝执行 */
+function fetchLive(url,ms){
+  const ctl=('AbortController' in window)?new AbortController():null;
+  const timer=setTimeout(()=>{if(ctl)ctl.abort();},ms||5000);
+  return fetch(url,{cache:'no-store',signal:ctl?ctl.signal:undefined})
+    .then(r=>{if(!r.ok)throw new Error('HTTP '+r.status);return r.text();})
+    .then(txt=>{
+      const i=txt.indexOf('=');
+      return JSON.parse(txt.slice(i>=0?i+1:0).trim().replace(/;$/,''));
+    })
+    .finally(()=>clearTimeout(timer));
+}
 function saveCache(){try{localStorage.setItem('hn_live_cache_v1',JSON.stringify(LIVE));}catch(e){}}
 function applyLive(nl,had,prevIssue){
   if(!nl||!nl.latest||nl.updated===had)return false;
@@ -1036,7 +1049,7 @@ function fallbackRaw(prevIssue){
   const now=Date.now();
   if(now-LAST_RAW<300000)return Promise.resolve(false);
   LAST_RAW=now;
-  return scriptLive(RAW_DATA+'?_='+now,3500).then(nl=>{applyLive(nl,LIVE.updated,prevIssue);return true;}).catch(()=>false);
+  return fetchLive(RAW_DATA,5000).then(nl=>{applyLive(nl,LIVE.updated,prevIssue);return true;}).catch(()=>false);
 }
 function pollLocal(){
   const had=LIVE.updated,prev=LIVE.latest.issue;
@@ -1051,7 +1064,7 @@ function pollRemote(){
   if(Date.now()<API_COOLDOWN){markDone(false);return fallbackRaw(prevIssue);}
   return apiSha().then(sha=>{
     if(sha===LAST_SHA){markDone(false);return false;}
-    return scriptLive(rawBySha(sha)+'?_='+Date.now(),3500).then(nl=>{
+    return fetchLive(rawBySha(sha),5000).then(nl=>{
       if(!nl||!nl.latest)return false;
       LAST_SHA=sha;try{localStorage.setItem('hn_last_sha',sha);}catch(e){}
       const changed=applyLive(nl,LIVE.updated,prevIssue)&&nl.latest.issue!==prevIssue;
