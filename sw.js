@@ -21,6 +21,20 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  // index.html：网络优先，保证页面逻辑及时更新，失败回退缓存
+  if (url.pathname === '/' || url.pathname.endsWith('/index.html')) {
+    e.respondWith(
+      fetch(req, { cache: 'no-store' }).then(resp => {
+        if (resp && resp.ok) {
+          const copy = resp.clone();
+          caches.open(SHELL_CACHE).then(c => c.put('./index.html', copy));
+        }
+        return resp;
+      }).catch(() => caches.match('./index.html') || caches.match('./'))
+    );
+    return;
+  }
+
   // data.js：网络优先，成功就顺手更新缓存
   if (url.pathname.endsWith('/data.js')) {
     e.respondWith(
