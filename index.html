@@ -1067,6 +1067,7 @@ function pollRemote(){
     return fetchLive(rawBySha(sha),5000).then(nl=>{
       if(!nl||!nl.latest)return false;
       LAST_SHA=sha;try{localStorage.setItem('hn_last_sha',sha);}catch(e){}
+      try{if(!localStorage.getItem('hn_live_cache_v1'))saveCache();}catch(e){}
       const changed=applyLive(nl,LIVE.updated,prevIssue)&&nl.latest.issue!==prevIssue;
       markDone(changed);
       return changed;
