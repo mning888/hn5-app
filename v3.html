@@ -619,7 +619,7 @@ function nextPrediction(playKey,forms,mode){
 }
 
 /* ===================== 顶栏 / 监控状态 ===================== */
-function monitorAlive(){const t=Date.parse((LIVE.updated||'').replace(' ','T')+'+08:00');return isFinite(t)&&(Date.now()-t<240000);}
+function monitorAlive(){if(LIVE.monitor&&LIVE.monitor.alive===false)return false;const t=Date.parse((LIVE.updated||'').replace(' ','T')+'+08:00');return isFinite(t)&&(Date.now()-t<240000);}
 function lcName(){return MODE_NAME[S.mode]||S.mode;}
 function refreshTop(){
   const alive=monitorAlive();
@@ -1036,6 +1036,18 @@ function pollData(){
     }).catch(()=>{});
 }
 boot();
+let WAS_ONLINE=null;
+function syncStatus(){
+  const on=monitorAlive();
+  if(WAS_ONLINE!==null&&WAS_ONLINE!==on)
+    toast(on?'监控已恢复在线':'监控连接中断',on?'数据同步已恢复':'正在等待本机恢复…');
+  WAS_ONLINE=on;
+  refreshTop();
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)Promise.resolve(pollData()).then(syncStatus);});
+window.addEventListener('online',()=>{Promise.resolve(pollData()).then(syncStatus);});
+window.addEventListener('offline',()=>{syncStatus();});
+setInterval(syncStatus,15000);
 </script>
 <script>
 // PWA：注册 service worker（仅 https/localhost 生效；本地 file:// 或局域网 http 会静默跳过）
