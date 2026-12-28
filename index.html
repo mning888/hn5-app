@@ -190,7 +190,7 @@ canvas{display:block;width:100%;height:270px}
     <div class="logo">倍</div>
     <div>
       <h1>河内5分彩 · 倍投交易系统</h1>
-      <p>前二大小组合 / 单双组合 · 跟投 · 反投 · 倍投回测 · 自动开奖监控</p>
+      <p>前二 / 后二 大小组合 · 单双组合 · 跟投 · 反投 · 倍投回测 · 自动开奖监控</p>
     </div>
   </div>
   <div class="top-right">
@@ -223,7 +223,7 @@ canvas{display:block;width:100%;height:270px}
     <!-- ================= 总览 ================= -->
     <section class="view on" id="view-dash">
       <div class="vhead">
-        <div><h2>下期推荐 · 走势推理</h2><div class="sub" id="dashSub">前二：万位 × 千位 形态组合 · 每次开奖后自动重算</div></div>
+        <div><h2>下期推荐 · 走势推理</h2><div class="sub" id="dashSub">前二：万位 × 千位 · 后二：十位 × 个位 · 每次开奖后自动重算</div></div>
         <div class="row" style="align-items:center"><span class="honest" id="dashParamNote"></span></div>
       </div>
 
@@ -244,18 +244,19 @@ canvas{display:block;width:100%;height:270px}
       <div class="card pad0">
         <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)">
           <div class="card-h" style="margin:0"><div class="t">近期开奖与模型命中 <small>自适应重预测 · 每期只用当时已知历史</small></div></div>
-          <div class="row" style="gap:8px"><span class="badge gold" id="recentRate1">—</span><span class="badge" id="recentRate2">—</span></div>
+          <div class="row" style="gap:8px" id="recentRates"></div>
         </div>
         <div class="tbl-wrap" style="border:none;border-radius:0;max-height:430px">
           <table>
             <thead><tr>
-              <th>期号</th><th>时间</th><th>开奖号码</th><th>大小组合</th><th>单双组合</th>
-              <th>模型预测(大小)</th><th class="r">大小结果</th><th>模型预测(单双)</th><th class="r">单双结果</th>
+              <th>期号</th><th>时间</th><th>开奖号码</th>
+              <th>前二大小</th><th>前二单双</th><th>后二大小</th><th>后二单双</th>
+              <th>前二大小预测</th><th>前二单双预测</th><th>后二大小预测</th><th>后二单双预测</th>
             </tr></thead>
             <tbody id="recentBody"></tbody>
           </table>
         </div>
-        <div class="tbl-note">命中判定：预测组合 = 开奖形态组合（如预测“大小”，开奖万位大、千位小即命中）。跟投=按预测组合下注；反投=下注相反组合（大大↔小小，大小↔小大）。</div>
+        <div class="tbl-note">命中判定：预测组合 = 开奖形态组合（前二看万位×千位，后二看十位×个位；如预测“大小”，对应两位为“大 + 小”即命中）。跟投=按预测组合下注；反投=下注相反组合（大大↔小小，大小↔小大）。</div>
       </div>
     </section>
 
@@ -380,7 +381,7 @@ canvas{display:block;width:100%;height:270px}
           <div class="card" style="margin-bottom:14px">
             <div class="card-h"><div class="t">最近开奖 <small>最新 15 期</small></div></div>
             <div class="tbl-wrap" style="max-height:300px">
-              <table><thead><tr><th>期号</th><th>号码</th><th>大小</th><th>单双</th></tr></thead><tbody id="monDraws"></tbody></table>
+              <table><thead><tr><th>期号</th><th>号码</th><th>前二大小</th><th>前二单双</th><th>后二大小</th><th>后二单双</th></tr></thead><tbody id="monDraws"></tbody></table>
             </div>
           </div>
           <div class="card">
@@ -417,16 +418,16 @@ canvas{display:block;width:100%;height:270px}
             <li><b>本金百分比闸门（stakeCap）</b>：单期投入 ≤ 当日本金 × 设定比例。</li>
             <li><b>日止损（stopLoss 20%）</b>：当日亏损达本金 20% 时，下期倍数全部归 1。</li>
             <li><b>达标收手（cashout）</b>：本轮净利达到目标即停止，锁住浮盈。</li>
-            <li><b>形态玩法（FORM_KINDS）</b>：前二大小 / 前二单双，两位各选 1 形态，两位都对才命中，赔率 3.94。</li>
+            <li><b>形态玩法（FORM_KINDS）</b>：前二大小 / 前二单双 / 后二大小 / 后二单双，两位各选 1 形态，两位都对才命中，赔率 3.94。</li>
             <li><b>下注形态推导（formDerive / formCoolMode）</b>：同形跟同形、异形反着下；连亏每满 3 期切换“同形跟 / 反着下”冷静模式。</li>
             <li><b>期望值（evRate）</b>：每 1 元期望亏损 = 1 − 3.94 × 0.25 = 0.015 元（返还率 98.5%）。</li>
           </ul>
         </div>
 
         <div class="card alg">
-          <div class="card-h"><div class="t">二、前二组合推理信号</div></div>
-          <p>形态定义：<code>大小组合 = 万位大小 × 千位大小 → 大大/大小/小大/小小</code>；
-          <code>单双组合 = 万位单双 × 千位单双 → 单单/单双/双单/双双</code>。四种形态理论各 25%。</p>
+          <div class="card-h"><div class="t">二、前二 / 后二组合推理信号</div></div>
+          <p>形态定义：<code>大小组合 = 前二（万位 × 千位）/ 后二（十位 × 个位）的大小 → 大大/大小/小大/小小</code>；
+          <code>单双组合 = 前二/后二两位单双 → 单单/单双/双单/双双</code>。四种形态理论各 25%，四条玩法使用完全相同的算法与参数。</p>
           <p style="margin-top:8px">综合评分（每个形态 k）：</p>
           <p><code>score(k)=1.0·min(遗漏,10)/10 + 1.0·转移概率(上期→k) + 0.8·(0.25−近100期频率) + 0.4·(近50期频率−0.25)</code></p>
           <ul>
@@ -448,7 +449,7 @@ canvas{display:block;width:100%;height:270px}
           <b>风险提示（必读）</b>：每期开奖相互独立，任何形态长期频率都趋近 25%，历史统计<b>不能</b>保证下一期命中。赔率 3.94 对应返还率 98.5%，每注期望亏损 1.5%；倍投只是把亏损集中到极少数长连黑上，本金不足时必然爆仓。回测中的“高命中率/正收益”可能是样本内偶然，请勿据此投入无法承受的资金。本系统只做数据记录、回测与提醒，不代下注。
         </div>
       </div>
-      <div class="footer">河内5分彩（ticketId=56）· 前二形态组合 · 数据来源：用户走势页接口 · 本地离线计算</div>
+      <div class="footer">河内5分彩（ticketId=56）· 前二 / 后二形态组合 · 数据来源：用户走势页接口 · 本地离线计算</div>
     </section>
 
   </main>
@@ -465,17 +466,23 @@ const pct=(x,d=1)=>(Number(x||0)*100).toFixed(d)+'%';
 const n0=n=>Number(n||0).toLocaleString('zh-CN');
 function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('on');clearTimeout(t._tm);t._tm=setTimeout(()=>t.classList.remove('on'),2200);}
 
+function hasAllPlays(live){return !!(live&&live.predictions&&['前二大小组合','前二单双组合','后二大小组合','后二单双组合'].every(n=>live.predictions[n]));}
 let LIVE=window.HN_LIVE||null;
 // 上次同步到的最新数据存在本地：首屏立即可用（比 GitHub Pages 上可能滞后的 data.js 更新），离线也能看
 try{
   const cached=JSON.parse(localStorage.getItem('hn_live_cache_v1')||'null');
-  if(cached&&cached.latest&&LIVE&&String(cached.updated||'')>String(LIVE.updated||''))LIVE=cached;
+  if(cached&&cached.latest&&hasAllPlays(cached)&&LIVE&&String(cached.updated||'')>String(LIVE.updated||''))LIVE=cached;
 }catch(e){}
 if(!LIVE){document.body.innerHTML='<div style="padding:40px;color:#f76b6b;font-family:sans-serif">未找到 data.js：请先运行 <b>python hn_monitor.py --once</b> 生成数据，再刷新本页。</div>';throw new Error('no data');}
 
 const OPP={大大:'小小',大小:'小大',小大:'大小',小小:'大大',单单:'双双',单双:'双单',双单:'单双',双双:'单单'};
 const FORMS={bs:['大大','大小','小大','小小'],oe:['单单','单双','双单','双双']};
-const PLAYS=[{key:'bs',name:'大小组合',short:'大小',forms:FORMS.bs},{key:'oe',name:'单双组合',short:'单双',forms:FORMS.oe}];
+const PLAYS=[
+  {key:'bs',name:'前二大小组合',short:'前二大小',group:'前二',forms:FORMS.bs},
+  {key:'oe',name:'前二单双组合',short:'前二单双',group:'前二',forms:FORMS.oe},
+  {key:'bs2',name:'后二大小组合',short:'后二大小',group:'后二',forms:FORMS.bs},
+  {key:'oe2',name:'后二单双组合',short:'后二单双',group:'后二',forms:FORMS.oe},
+];
 const MODES=[['adaptive','自适应重预测'],['composite','综合评分'],['trans','转移矩阵'],['hot100','追热100'],['cold100','追冷100'],['omission','最大遗漏'],['repeat','重复上期']];
 const MODE_NAME=Object.fromEntries(MODES);
 
@@ -487,7 +494,11 @@ const dateOf=issue=>issue.split('-')[0];
 const timeOf=issue=>{const[a,b]=String(issue).split('-');const d=new Date(+a.slice(0,4),+a.slice(4,6)-1,+a.slice(6,8),0,+b*5);return d.toTimeString().slice(0,5);};
 const nextIssueOf=issue=>{const[a,b]=String(issue).split('-');let n=+b;if(n>=288){const d=new Date(+a.slice(0,4),+a.slice(4,6)-1,+a.slice(6,8)+1);const p=x=>String(x).padStart(2,'0');return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-001`;}return a+'-'+String(n+1).padStart(3,'0');};
 
-function formsOf(code){const a=+code[0],b=+code[1];return{bs:(a>=5?'大':'小')+(b>=5?'大':'小'),oe:(a%2?'单':'双')+(b%2?'单':'双')};}
+function formsOf(code){
+  const mk=(a,b)=>({bs:(+a>=5?'大':'小')+(+b>=5?'大':'小'),oe:(+a%2?'单':'双')+(+b%2?'单':'双')});
+  const p=mk(code[0],code[1]),q=mk(code[3],code[4]); // 前二=万位×千位，后二=十位×个位
+  return {bs:p.bs,oe:p.oe,bs2:q.bs,oe2:q.oe};
+}
 
 /* ===================== 统计与信号（与 combo_lib.py 同口径） ===================== */
 function counter(arr){const m={};for(const x of arr)m[x]=(m[x]||0)+1;return m;}
@@ -664,9 +675,9 @@ function renderDash(){
     const predF=pr.adaptive.pred,predR=(S.mode==='adaptive'?pr.adaptive.pred:nextPrediction(pl.key,forms,S.mode).pred);
     const revPred=OPP[predR];
     const hits=pr.bt.adaptive;
-    cards.push(`<div class="card playcard ${pl.key}">
+    cards.push(`<div class="card playcard ${pl.key==='oe'||pl.key==='oe2'?'oe ':''}${pl.key}">
       <div class="pc-top">
-        <div class="pc-name">${pl.name}<span>万位 × 千位 ${pl.key==='bs'?'大 5–9 / 小 0–4':'奇为单 / 偶为双'}</span></div>
+        <div class="pc-name">${pl.name}<span>${pl.group==='前二'?'万位 × 千位':'十位 × 个位'} ${pl.key==='bs'||pl.key==='bs2'?'大 5–9 / 小 0–4':'奇为单 / 偶为双'}</span></div>
         <span class="badge gold">自适应 · ${pr.adaptive.mode_name}</span>
       </div>
       <div class="pc-pred">
@@ -694,24 +705,21 @@ function renderDash(){
   const alive=monitorAlive();
   $('monState').textContent=alive?'在线':'离线';$('monState').className=alive?'up':'down';
   $('lastCheck').textContent=LIVE.monitor&&LIVE.monitor.last_ok?LIVE.monitor.last_ok.slice(5):'—';
-  $('recentRate1').textContent='大小 自适应命中 '+pct(LIVE.predictions['大小组合'].bt.adaptive.rate,1);
-  $('recentRate2').textContent='单双 自适应命中 '+pct(LIVE.predictions['单双组合'].bt.adaptive.rate,1);
+  $('recentRates').innerHTML=PLAYS.map((pl,i)=>`<span class="badge ${i%2?'':'gold'}">${pl.short} 自适应命中 ${pct(LIVE.predictions[pl.name].bt.adaptive.rate,1)}</span>`).join('');
 
   // 最近开奖
   const rows=[],n=DRAWS.length,from=Math.max(100,n-16);
+  const detailOf={};for(const pl of PLAYS)detailOf[pl.key]=buildDetail(pl.key,pl.forms,S.mode);
   for(let t=n-1;t>=from;t--){
     const d=DRAWS[t],f=formsOf(d.code);
-    const bd=buildDetail('bs',FORMS.bs,S.mode),od=buildDetail('oe',FORMS.oe,S.mode);
-    const b=bd.find(x=>x.issue===d.issue),o=od.find(x=>x.issue===d.issue);
-    const digits=d.code.split('').map(c=>`<span>${c}</span>`).join('');
-    const mark=(h,pr)=>h===undefined?'—':`<span class="hitmark ${h?'y':'n'}">${h?'✓ 中':'✗ 错'}</span> <span class="mut">(${pr})</span>`;
+    const hitOf=pl=>(detailOf[pl.key].find(x=>x.issue===d.issue));
+    const formCell=v=>`<td><span class="big-small f-${v[0]}">${v[0]}</span><span class="big-small f-${v[1]}">${v[1]}</span><b>${v}</b></td>`;
+    const predCells=PLAYS.map(pl=>{const r=hitOf(pl);return `<td>${r?r.pred:'—'} <span class="mut">(${r?r.mode:''})</span> <span class="hitmark ${r&&r.hit?'y':'n'}">${r?(r.hit?'✓ 中':'✗ 错'):'—'}</span></td>`;}).join('');
     rows.push(`<tr>
       <td class="num">${d.issue}</td><td class="num mut">${timeOf(d.issue)}</td>
-      <td><span class="code5">${digits}</span></td>
-      <td><span class="big-small f-${f.bs[0]}">${f.bs[0]}</span><span class="big-small f-${f.bs[1]}">${f.bs[1]}</span><b>${f.bs}</b></td>
-      <td><span class="big-small f-${f.oe[0]}">${f.oe[0]}</span><span class="big-small f-${f.oe[1]}">${f.oe[1]}</span><b>${f.oe}</b></td>
-      <td>${b?b.pred:'—'} <span class="mut">(${b?b.mode:''})</span></td><td class="r">${mark(b&&b.hit,b&&b.pred)}</td>
-      <td>${o?o.pred:'—'} <span class="mut">(${o?o.mode:''})</span></td><td class="r">${mark(o&&o.hit,o&&o.pred)}</td>
+      <td><span class="code5">${d.code.split('').map(c=>`<span>${c}</span>`).join('')}</span></td>
+      ${formCell(f.bs)}${formCell(f.oe)}${formCell(f.bs2)}${formCell(f.oe2)}
+      ${predCells}
     </tr>`);
   }
   $('recentBody').innerHTML=rows.join('');
@@ -785,7 +793,7 @@ function renderPlanParams(){
 function paramBarHTML(withMode){
   const seg=(id,items,val)=>`<div class="seg" data-seg="${id}">${items.map(([v,l])=>`<button data-v="${v}" class="${String(v)===String(val)?'on':''}">${l}</button>`).join('')}</div>`;
   return `
-    ${withMode?`<div class="fld wide"><label>玩法</label>${seg('play',[['bs','大小组合'],['oe','单双组合']],S.play)}</div>
+    ${withMode?`<div class="fld wide"><label>玩法</label>${seg('play',[['bs','前二大小'],['oe','前二单双'],['bs2','后二大小'],['oe2','后二单双']],S.play)}</div>
     <div class="fld wide"><label>信号源</label><select data-p="mode">${MODES.map(([v,l])=>`<option value="${v}" ${v===S.mode?'selected':''}>${l}</option>`).join('')}</select></div>
     <div class="fld"><label>方向</label>${seg('side',[['跟投','跟投'],['反投','反投']],S.side)}</div>`:''}
     <div class="fld"><label>起投(元)</label><input type="number" data-p="base" value="${S.base}" step="0.1" min="0.01"></div>
@@ -955,7 +963,7 @@ function renderMon(){
   ];
   $('monKv').innerHTML=items.map(([k,v])=>`<div class="kvi"><div class="k">${k}</div><div class="v">${v}</div></div>`).join('');
   $('monLog').textContent=(LIVE.log||[]).slice(-60).join('\n')||'（暂无日志）';
-  $('monDraws').innerHTML=DRAWS.slice(-15).reverse().map(d=>{const f=formsOf(d.code);return `<tr><td class="num">${d.issue}</td><td><span class="code5">${d.code.split('').map(c=>`<span>${c}</span>`).join('')}</span></td><td>${f.bs}</td><td>${f.oe}</td></tr>`;}).join('');
+  $('monDraws').innerHTML=DRAWS.slice(-15).reverse().map(d=>{const f=formsOf(d.code);return `<tr><td class="num">${d.issue}</td><td><span class="code5">${d.code.split('').map(c=>`<span>${c}</span>`).join('')}</span></td><td>${f.bs}</td><td>${f.oe}</td><td>${f.bs2}</td><td>${f.oe2}</td></tr>`;}).join('');
 }
 
 /* ===================== 视图切换 / 自动刷新 ===================== */
@@ -1023,7 +1031,7 @@ function fetchLive(url,ms){
 }
 function saveCache(){try{localStorage.setItem('hn_live_cache_v1',JSON.stringify(LIVE));}catch(e){}}
 function applyLive(nl,had,prevIssue){
-  if(!nl||!nl.latest||nl.updated===had)return false;
+  if(!nl||!nl.latest||!hasAllPlays(nl)||nl.updated===had)return false;
   if(nl.latest.issue!==prevIssue)toast('新开奖 '+nl.latest.issue+'，正在刷新数据…');
   LIVE=nl;
   DRAWS=(LIVE.draws||[]).map(([issue,code])=>({issue,code:String(code)})).sort((a,b)=>cmpIssue(a.issue,b.issue));
