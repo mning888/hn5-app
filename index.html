@@ -232,6 +232,8 @@ canvas{display:block;width:100%;height:270px}
 
       <div class="stalebar" id="staleBanner"></div>
 
+      <div class="formbar" id="modelBar"></div>
+
       <div class="grid2" id="playCards"></div>
 
       <div class="strip">
@@ -440,7 +442,7 @@ canvas{display:block;width:100%;height:270px}
             <li><b>转移矩阵</b>：以上一期形态为条件，统计历史下一期各形态频率（拉普拉斯平滑 +1/+4）。</li>
             <li><b>追冷 / 追热</b>：近 100 期偏冷加分、近 50 期偏热加权。</li>
             <li><b>重复上期</b>：押上一期同形态。</li>
-            <li><b>预测模型（手动选择）</b>：系统不再自动切换，而是按 <code>config.json</code> 里手动选定的模型出下期推荐——综合评分 / 转移矩阵 / 追热100 / 追冷100 / 最大遗漏 / 重复上期（也可分玩法单独设置，默认综合评分）。桌面「河内5分彩-选择预测模型」窗口可一键切换，保存后监控约 10 秒内自动重算并刷新 APP。</li>
+            <li><b>预测模型（手动选择）</b>：系统不再自动切换，而是按手动选定的模型出下期推荐——综合评分 / 转移矩阵 / 追热100 / 追冷100 / 最大遗漏 / 重复上期（也可分玩法单独设置，默认综合评分）。电脑端总览页顶部有一排模型按钮（按命中率排序，点击即写 config.json，监控约 8 秒内重算刷新并推手机端）；也可用桌面「河内5分彩-选择预测模型」窗口（监控未运行时可用）。</li>
             <li><b>自适应重预测</b>（可手动选为模型）：命中后继续综合评分；未中 1 次转转移矩阵；连未中 ≥2 转追热 100。</li>
             <li><b>跟投</b>：按信号组合下注；<b>反投</b>：下注相反组合（大大↔小小、大小↔小大、单单↔双双、单双↔双单）。</li>
           </ul>
@@ -505,6 +507,58 @@ function btRateOf(playKey,mode){const pr=LIVE.predictions[PLAY_NAME_BY_KEY[playK
 function sortedModes(playKey){return ['adaptive','composite','trans','hot100','cold100','omission','repeat']
   .map((m,i)=>[m,i]).sort((a,b)=>(btRateOf(playKey,b[0])-btRateOf(playKey,a[0]))||(a[1]-b[1])).map(x=>x[0]);}
 function rateTxt(r){return r<0?'—':pct(r,1);}
+
+/* ===================== 预测模型切换：电脑端 APP 直连监控本地接口 ===================== */
+const CTRL='http://127.0.0.1:47822';
+let CTRL_OK=null;   // null=检测中；true=可用；false=不可用（手机端 / 监控没在跑）
+const ALL_MODES=['composite','trans','hot100','cold100','omission','repeat','adaptive'];
+function avgRateOf(m){let s=0;for(const pl of PLAYS){const r=btRateOf(pl.key,m);if(r<0)return -1;s+=r;}return s/PLAYS.length;}
+function ctlFetch(method,path,body,ms){
+  const c=('AbortController' in window)?new AbortController():null;
+  const timer=setTimeout(()=>{if(c)c.abort();},ms||3000);
+  const opt={method,cache:'no-store',signal:c?c.signal:undefined};
+  if(body){opt.headers={'Content-Type':'application/json'};opt.body=JSON.stringify(body);}
+  return fetch(CTRL+path,opt).then(r=>r.json()).finally(()=>clearTimeout(timer));
+}
+function ctlPing(){
+  return ctlFetch('GET','/ping',null,1500).then(j=>{CTRL_OK=!!(j&&j.ok);renderModelBar();return CTRL_OK;},
+    ()=>{CTRL_OK=false;renderModelBar();return false;});
+}
+function renderModelBar(){
+  const bar=$('modelBar');if(!bar)return;
+  const cur=PLAYS.map(pl=>liveOf(LIVE.predictions[pl.name]));
+  const allSame=cur.every(l=>l.mode===cur[0].mode);
+  const curTxt=allSame?liveLabel(cur[0]):'分玩法：'+PLAYS.map((pl,i)=>`${pl.short} ${MODE_NAME[cur[i].mode]||cur[i].mode}`).join(' / ');
+  if(CTRL_OK===true){
+    const order=[...ALL_MODES].sort((a,b)=>avgRateOf(b)-avgRateOf(a));
+    const seg=order.map(m=>{const r=avgRateOf(m);return `<button data-m="${m}" class="${allSame&&m===cur[0].mode?'on':''}">${MODE_NAME[m]||m}${r>=0?' · '+pct(r,1):''}</button>`;}).join('');
+    bar.innerHTML=`<div class="fld wide" style="flex:1 1 100%"><label>预测模型（手动选择 · 按命中率排序，点击即生效）</label><div class="seg" id="modelSeg">${seg}</div></div>
+      <div class="honest" style="flex:1 1 100%">当前：${curTxt} · 点选后监控约 8 秒内重算并刷新，同时推到手机端；要分玩法单独设置请用桌面「河内5分彩-选择预测模型」</div>`;
+    bar.querySelectorAll('#modelSeg button').forEach(b=>b.addEventListener('click',()=>onModelPick(b.dataset.m)));
+  }else if(CTRL_OK===false){
+    bar.innerHTML=`<div class="fld wide" style="flex:1 1 100%"><label>预测模型（手动选择）</label>
+      <div class="honest" style="font-size:13px">当前：<b>${curTxt}</b> · 这里只能查看（手机端或监控未运行）。切换请在电脑端 APP 本页点选，或双击桌面「河内5分彩-选择预测模型」。</div></div>`;
+  }else{
+    bar.innerHTML=`<div class="honest">预测模型：正在检测本地监控…</div>`;
+  }
+}
+function onModelPick(m){
+  if(!CTRL_OK)return;
+  toast('正在切换预测模型…');
+  ctlFetch('POST','/model',{model:m},5000).then(j=>{
+    if(!j||!j.ok)throw new Error((j&&j.error)||'error');
+    toast('已切换为 '+(MODE_NAME[m]||m)+'，约 8 秒内重算生效');
+    let tries=0;
+    const tick=()=>{
+      tries++;
+      Promise.resolve(pollLocal()).then(()=>{
+        if(PLAYS.every(pl=>liveModeOf(pl.name)===m)){renderDash();renderPlan();return;}
+        if(tries<14)setTimeout(tick,1000);else toast('已提交，但数据还未刷新（监控可能刚重启）');
+      });
+    };
+    setTimeout(tick,1200);
+  }).catch(e=>{toast('切换失败：'+(e.message||e)+'（监控没在运行？）');});
+}
 
 function issueKey(i){const[a,b]=String(i).split('-');return[+a,+b];}
 function cmpIssue(a,b){const[x1,x2]=issueKey(a),[y1,y2]=issueKey(b);return x1-y1||x2-y2;}
@@ -688,6 +742,7 @@ function nextDrawTick(){
 /* ===================== 总览 ===================== */
 function renderDash(){
   refreshTop();
+  renderModelBar();
   // 数据新鲜度告警：最新开奖已过去约 2 期（>=10 分钟）或监控抓取失败时提示原因与恢复方法
   {
     const m=LIVE.monitor||{}, fs=m.fail_streak||0, tokErr=/token/i.test(String(m.last_error||''));
@@ -1031,6 +1086,7 @@ function show(v){
 }
 function boot(){
   refreshTop();renderDash();renderPlanParams();renderPlan();renderBtParams();runBt();renderMon();
+  ctlPing();
   nextDrawTick();setInterval(nextDrawTick,1000);
   document.querySelectorAll('.nav').forEach(b=>b.addEventListener('click',()=>show(b.dataset.view)));
   $('btnReload').addEventListener('click',()=>location.reload());
