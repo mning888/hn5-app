@@ -992,18 +992,25 @@ function boot(){
   pollData(true);
 }
 /* ===================== 同步策略 =====================
-   痛点：raw.githubusercontent.com / GitHub Pages 均有 5~10 分钟 CDN 缓存且忽略查询串，
-   直接轮询 data.js 最坏能落后整整一期；匿名 GitHub API 60 次/小时又会被限流。
+   痛点：raw.githubusercontent.com 国内直连被重置、且 raw/Pages 均有 5~10 分钟 CDN 缓存
+   并忽略查询串；匿名 GitHub API 60 次/小时又会被限流。
    方案：
    - 电脑端(file://)：监控每 8 秒写本地 data.js，直接读磁盘，零延迟、不依赖网络。
    - 手机端(https)：开奖窗口(每 5 分钟的 :08/:22/:40 秒)查一次 git ref 拿最新提交 sha
-     （约 3 次/期 ≈ 36 次/小时，控制在上限内），再用 raw/<sha>/data.js 拉取——
-     每个 sha 的 URL 从未被 CDN 缓存过，内容保证最新；非开奖时段不轮询，省电省流量。
-   - 限流/断网时退回 raw/main/data.js，并能降级到上次缓存在 localStorage 的数据。 */
+     （约 3 次/期 ≈ 36 次/小时，控制在上限内），再按 sha 拉取——每个 sha 的 URL 未被
+     缓存过，内容保证最新；非开奖时段不轮询，省电省流量。
+   - 取数镜像：优先 fastly.jsdelivr.net（国内直连可用，@sha 永久缓存且内容与提交一一对应），
+     失败再退 raw.githubusercontent.com（开了 VPN 时可用）。
+   - 限流/断网时退回 @main，并能降级到上次缓存在 localStorage 的数据。 */
 const IS_LOCAL=location.protocol==='file:';
 const API_REF='https://api.github.com/repos/mning888/hn5-app/git/ref/heads/main';
-const RAW_DATA='https://raw.githubusercontent.com/mning888/hn5-app/main/data.js';
-const rawBySha=sha=>'https://raw.githubusercontent.com/mning888/hn5-app/'+sha+'/data.js';
+const CDN_SHA=[ // 按顺序尝试；jsdelivr 直连可用，raw 仅作 VPN 环境兜底
+  'https://fastly.jsdelivr.net/gh/mning888/hn5-app@',
+  'https://raw.githubusercontent.com/mning888/hn5-app/'
+];
+const RAW_DATA=['https://fastly.jsdelivr.net/gh/mning888/hn5-app@main/data.js',
+                'https://raw.githubusercontent.com/mning888/hn5-app/main/data.js'];
+const rawBySha=sha=>CDN_SHA.map(b=>b+sha+'/data.js');
 let LAST_SHA='';try{LAST_SHA=localStorage.getItem('hn_last_sha')||'';}catch(e){}
 let API_COOLDOWN=0,LAST_PROBE=0,LAST_RAW=0,PROBE_DONE_AT=-1,POLLING=false;
 function scriptLive(url,ms){
@@ -1028,6 +1035,12 @@ function fetchLive(url,ms){
       return JSON.parse(txt.slice(i>=0?i+1:0).trim().replace(/;$/,''));
     })
     .finally(()=>clearTimeout(timer));
+}
+function fetchLiveAny(urls,ms){
+  // 依次尝试多个镜像（jsdelivr 直连可用，raw 只在开了 VPN 时兜底），任一成功即返回
+  let p=Promise.reject(new Error('no mirror'));
+  urls.forEach(u=>{p=p.catch(()=>fetchLive(u,ms));});
+  return p;
 }
 function saveCache(){try{localStorage.setItem('hn_live_cache_v1',JSON.stringify(LIVE));}catch(e){}}
 function applyLive(nl,had,prevIssue){
@@ -1057,7 +1070,7 @@ function fallbackRaw(prevIssue){
   const now=Date.now();
   if(now-LAST_RAW<300000)return Promise.resolve(false);
   LAST_RAW=now;
-  return fetchLive(RAW_DATA,5000).then(nl=>{applyLive(nl,LIVE.updated,prevIssue);return true;}).catch(()=>false);
+  return fetchLiveAny(RAW_DATA,4000).then(nl=>{applyLive(nl,LIVE.updated,prevIssue);return true;}).catch(()=>false);
 }
 function pollLocal(){
   const had=LIVE.updated,prev=LIVE.latest.issue;
@@ -1072,7 +1085,7 @@ function pollRemote(){
   if(Date.now()<API_COOLDOWN){markDone(false);return fallbackRaw(prevIssue);}
   return apiSha().then(sha=>{
     if(sha===LAST_SHA){markDone(false);return false;}
-    return fetchLive(rawBySha(sha),5000).then(nl=>{
+    return fetchLiveAny(rawBySha(sha),4000).then(nl=>{
       if(!nl||!nl.latest)return false;
       LAST_SHA=sha;try{localStorage.setItem('hn_last_sha',sha);}catch(e){}
       try{if(!localStorage.getItem('hn_live_cache_v1'))saveCache();}catch(e){}
