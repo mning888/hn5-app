@@ -691,11 +691,11 @@ function renderDash(){
     const order=[...forms].sort((a,b)=>sig[b].score-sig[a].score);
     const bars=order.map(k=>`<div class="bar-row ${k===pred?'first':''}"><span class="lbl">${k}</span><span class="bar"><i style="width:${Math.max(3,Math.round(sig[k].pct*100))}%"></i></span><span class="pct">${(sig[k].pct*100).toFixed(0)}%</span></div>`).join('');
     // 当前倍投状态
-    const det=buildDetail(pl.key,forms,S.mode);
+    const det=buildDetail(pl.key,forms,'adaptive');
     const stF=simulate(det,'跟投',settingsOf());
     const stR=simulate(det,'反投',settingsOf());
     const nx=stF.next;
-    const predF=pr.adaptive.pred,predR=(S.mode==='adaptive'?pr.adaptive.pred:nextPrediction(pl.key,forms,S.mode).pred);
+    const predF=pr.adaptive.pred,predR=pr.adaptive.pred;
     const revPred=OPP[predR];
     const hits=pr.bt.adaptive;
     cards.push(`<div class="card playcard ${pl.key==='oe'||pl.key==='oe2'?'oe ':''}${pl.key}">
@@ -716,7 +716,7 @@ function renderDash(){
         <div class="st"><div class="k">命中净利 / 未中翻倍</div><div class="v up">+${(nx.stake*(S.payout-1)).toFixed(2)}<small>/ ${money(nx.stakeIfMiss)}</small></div></div>
       </div>
       <div class="pc-foot">
-        <span>跟投 <b>${predF} @ ${S.mode==='adaptive'?nx.mult:1} 倍 ${money(S.mode==='adaptive'?nx.stake:S.base)}</b></span>
+        <span>跟投 <b>${predF} @ ${nx.mult} 倍 ${money(nx.stake)}</b></span>
         <span class="opp">反投 <b>${revPred} @ ${stR.next.mult} 倍 ${money(stR.next.stake)}</b></span>
         <span>最大连黑 <b>${pr.bt.adaptive.trials?stF.summary.max_miss_run:'—'}</b></span>
       </div>
@@ -732,7 +732,7 @@ function renderDash(){
 
   // 最近开奖
   const rows=[],n=DRAWS.length,from=Math.max(100,n-16);
-  const detailOf={};for(const pl of PLAYS)detailOf[pl.key]=buildDetail(pl.key,pl.forms,S.mode);
+  const detailOf={};for(const pl of PLAYS)detailOf[pl.key]=buildDetail(pl.key,pl.forms,'adaptive');
   for(let t=n-1;t>=from;t--){
     const d=DRAWS[t],f=formsOf(d.code);
     const hitOf=pl=>(detailOf[pl.key].find(x=>x.issue===d.issue));
@@ -752,9 +752,9 @@ function renderDash(){
 function planRows(){
   const out=[];
   for(const pl of PLAYS){
-    const nx=nextPrediction(pl.key,pl.forms,S.mode);
+    const nx=nextPrediction(pl.key,pl.forms,'adaptive');
     for(const side of ['跟投','反投']){
-      const det=buildDetail(pl.key,pl.forms,S.mode);
+      const det=buildDetail(pl.key,pl.forms,'adaptive');
       const sim=simulate(det,side,settingsOf());
       const st=sim.next;
       const bet=side==='反投'?OPP[nx.pred]:nx.pred;
