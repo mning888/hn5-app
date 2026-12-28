@@ -248,7 +248,7 @@ canvas{display:block;width:100%;height:270px}
 
       <div class="card pad0">
         <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line)">
-          <div class="card-h" style="margin:0"><div class="t">近期开奖与模型命中 <small>自适应重预测 · 每期只用当时已知历史</small></div></div>
+          <div class="card-h" style="margin:0"><div class="t">近期开奖与模型命中 <small id="recentModelNote">每期只用当时已知历史</small></div></div>
           <div class="row" style="gap:8px" id="recentRates"></div>
         </div>
         <div class="tbl-wrap" style="border:none;border-radius:0;max-height:430px">
@@ -440,7 +440,8 @@ canvas{display:block;width:100%;height:270px}
             <li><b>转移矩阵</b>：以上一期形态为条件，统计历史下一期各形态频率（拉普拉斯平滑 +1/+4）。</li>
             <li><b>追冷 / 追热</b>：近 100 期偏冷加分、近 50 期偏热加权。</li>
             <li><b>重复上期</b>：押上一期同形态。</li>
-            <li><b>自适应重预测</b>：命中后继续综合评分；未中 1 次转转移矩阵；连未中 ≥2 转追热 100。</li>
+            <li><b>预测模型（手动选择）</b>：系统不再自动切换，而是按 <code>config.json</code> 里手动选定的模型出下期推荐——综合评分 / 转移矩阵 / 追热100 / 追冷100 / 最大遗漏 / 重复上期（也可分玩法单独设置，默认综合评分）。桌面「河内5分彩-选择预测模型」窗口可一键切换，保存后监控约 10 秒内自动重算并刷新 APP。</li>
+            <li><b>自适应重预测</b>（可手动选为模型）：命中后继续综合评分；未中 1 次转转移矩阵；连未中 ≥2 转追热 100。</li>
             <li><b>跟投</b>：按信号组合下注；<b>反投</b>：下注相反组合（大大↔小小、大小↔小大、单单↔双双、单双↔双单）。</li>
           </ul>
         </div>
@@ -448,7 +449,7 @@ canvas{display:block;width:100%;height:270px}
 
       <div class="card alg" style="margin-top:14px">
         <div class="card-h"><div class="t">三、执行流程</div></div>
-        <p><code>hn_monitor.py</code> 轮询接口 → 新期号并入 <code>draws_all.json</code> → 结算上期预测 → 重新计算信号与自适应模式 → 生成下期推荐 + 本期倍投注额 → 写 <code>data.js</code> → APP 展示 + 桌面通知。</p>
+        <p><code>hn_monitor.py</code> 轮询接口 → 新期号并入 <code>draws_all.json</code> → 结算上期预测 → 重新计算信号，并按 <code>config.json</code> 手动选定的预测模型生成下期推荐 + 本期倍投注额 → 写 <code>data.js</code> → APP 展示 + 桌面通知。模型一改（选择预测模型窗口保存）监控下一轮就会重算刷新，不必等新开奖。</p>
         <p style="margin-top:6px">回测与 Python 引擎（<code>hn_engine.simulate</code>）逐行同口径：本金、封顶、停投、熔断、止损、达标收手、破产重注。</p>
         <div class="warn">
           <b>风险提示（必读）</b>：每期开奖相互独立，任何形态长期频率都趋近 25%，历史统计<b>不能</b>保证下一期命中。赔率 3.94 对应返还率 98.5%，每注期望亏损 1.5%；倍投只是把亏损集中到极少数长连黑上，本金不足时必然爆仓。回测中的“高命中率/正收益”可能是样本内偶然，请勿据此投入无法承受的资金。本系统只做数据记录、回测与提醒，不代下注。
@@ -490,6 +491,14 @@ const PLAYS=[
 ];
 const MODES=[['adaptive','自适应重预测'],['composite','综合评分'],['trans','转移矩阵'],['hot100','追热100'],['cold100','追冷100'],['omission','最大遗漏'],['repeat','重复上期']];
 const MODE_NAME=Object.fromEntries(MODES);
+/* 预测模型：手动选择（config.json 的 model/models → hn_monitor 写入 predictions[*].live） */
+function liveOf(pr){
+  if(pr&&pr.live&&pr.live.mode)return pr.live;
+  const a=pr.adaptive||{};
+  return Object.assign({},a,{mode_name:a.mode_name||MODE_NAME[a.mode]||a.mode,manual:false});
+}
+function liveModeOf(name){return liveOf(LIVE.predictions[name]).mode;}
+function liveLabel(lv){return (lv.manual?'手动 ':'自适应 ') + (lv.mode_name||MODE_NAME[lv.mode]||lv.mode);}
 
 function issueKey(i){const[a,b]=String(i).split('-');return[+a,+b];}
 function cmpIssue(a,b){const[x1,x2]=issueKey(a),[y1,y2]=issueKey(b);return x1-y1||x2-y2;}
@@ -542,6 +551,7 @@ function predictFrom(F,forms,mode){
 const DEF={base:1,payout:3.94,bank:2000,cap:256,pauseN:0,fuseN:0,maxStake:0,stopLossPct:0,cashout:0,recharge:true,mode:'adaptive',side:'跟投',play:'bs'};
 let S=Object.assign({},DEF);
 try{Object.assign(S,JSON.parse(localStorage.getItem('hn_settings_v1')||'{}'));}catch(e){}
+if(!localStorage.getItem('hn_settings_v1')){try{S.mode=liveModeOf(PLAYS[0].name);}catch(e){}}
 function saveS(){try{localStorage.setItem('hn_settings_v1',JSON.stringify(S));}catch(e){}}
 function settingsOf(o){return Object.assign({},S,o||{});}
 
@@ -639,7 +649,8 @@ function nextPrediction(playKey,forms,mode){
     return{pred:p1,second:p2,mode:m,modeName:MODE_NAME[m],miss_streak:miss};
   }
   const[p1,p2]=predictFrom(F,forms,mode);
-  return{pred:p1,second:p2,mode,modeName:MODE_NAME[mode],miss_streak:null};
+  let miss=0;for(const e of buildDetail(playKey,forms,mode))miss=e.hit?0:miss+1;
+  return{pred:p1,second:p2,mode,modeName:MODE_NAME[mode],miss_streak:miss};
 }
 
 /* ===================== 顶栏 / 监控状态 ===================== */
@@ -686,24 +697,29 @@ function renderDash(){
     }
   }
   const cards=[];
+  const lm0=liveOf(LIVE.predictions[PLAYS[0].name]);
+  const allSame=PLAYS.every(pl=>liveOf(LIVE.predictions[pl.name]).mode===lm0.mode);
+  $('dashSub').textContent=`预测模型：${liveLabel(lm0)}${allSame?'（四条玩法统一）':'（分玩法，见各卡片）'} · 每次开奖后自动重算`;
+  if($('recentModelNote'))$('recentModelNote').textContent=(allSame?liveLabel(lm0):'按各玩法手动模型')+' · 每期只用当时已知历史';
   for(const pl of PLAYS){
     const pr=LIVE.predictions[pl.name];
     const sig=pr.signals,forms=pl.forms;
-    const pred=pr.adaptive.pred,sec=pr.adaptive.second;
+    const lv=liveOf(pr);
+    const pred=lv.pred,sec=lv.second;
     const order=[...forms].sort((a,b)=>sig[b].score-sig[a].score);
     const bars=order.map(k=>`<div class="bar-row ${k===pred?'first':''}"><span class="lbl">${k}</span><span class="bar"><i style="width:${Math.max(3,Math.round(sig[k].pct*100))}%"></i></span><span class="pct">${(sig[k].pct*100).toFixed(0)}%</span></div>`).join('');
     // 当前倍投状态
-    const det=buildDetail(pl.key,forms,'adaptive');
+    const det=buildDetail(pl.key,forms,lv.mode);
     const stF=simulate(det,'跟投',settingsOf());
     const stR=simulate(det,'反投',settingsOf());
     const nx=stF.next;
-    const predF=pr.adaptive.pred,predR=pr.adaptive.pred;
+    const predF=lv.pred,predR=lv.pred;
     const revPred=OPP[predR];
-    const hits=pr.bt.adaptive;
+    const hits=pr.bt[lv.mode]||pr.bt.adaptive;
     cards.push(`<div class="card playcard ${pl.key==='oe'||pl.key==='oe2'?'oe ':''}${pl.key}">
       <div class="pc-top">
         <div class="pc-name">${pl.name}<span>${pl.group==='前二'?'万位 × 千位':'十位 × 个位'} ${pl.key==='bs'||pl.key==='bs2'?'大 5–9 / 小 0–4':'奇为单 / 偶为双'}</span></div>
-        <span class="badge gold">自适应 · ${pr.adaptive.mode_name}</span>
+        <span class="badge gold" title="${lv.manual?'config.json 手动选择':'自动切换'}">${liveLabel(lv)}</span>
       </div>
       <div class="pc-pred">
         <div class="big">${pred}</div>
@@ -712,7 +728,7 @@ function renderDash(){
       </div>
       <div class="bars">${bars}</div>
       <div class="state4">
-        <div class="st"><div class="k">自适应命中率</div><div class="v ${hits.rate>=0.2538?'up':''}">${pct(hits.rate,1)}<small>对 25%</small></div></div>
+        <div class="st"><div class="k">${lv.manual?'模型':'自适应'}命中率</div><div class="v ${hits.rate>=0.2538?'up':''}">${pct(hits.rate,1)}<small>对 25%</small></div></div>
         <div class="st"><div class="k">跟投下期连黑</div><div class="v ${nx.k>0?'down':''}">${nx.k}<small>期</small></div></div>
         <div class="st"><div class="k">跟投本期注额</div><div class="v">${money(nx.stake)}<small>×${nx.mult}${nx.capped?' 封顶':''}</small></div></div>
         <div class="st"><div class="k">命中净利 / 未中翻倍</div><div class="v up">+${(nx.stake*(S.payout-1)).toFixed(2)}<small>/ ${money(nx.stakeIfMiss)}</small></div></div>
@@ -720,7 +736,7 @@ function renderDash(){
       <div class="pc-foot">
         <span>跟投 <b>${predF} @ ${nx.mult} 倍 ${money(nx.stake)}</b></span>
         <span class="opp">反投 <b>${revPred} @ ${stR.next.mult} 倍 ${money(stR.next.stake)}</b></span>
-        <span>最大连黑 <b>${pr.bt.adaptive.trials?stF.summary.max_miss_run:'—'}</b></span>
+        <span>最大连黑 <b>${(pr.bt[lv.mode]&&pr.bt[lv.mode].trials)?stF.summary.max_miss_run:'—'}</b></span>
       </div>
     </div>`);
   }
@@ -730,11 +746,11 @@ function renderDash(){
   const alive=monitorAlive();
   $('monState').textContent=alive?'在线':'离线';$('monState').className=alive?'up':'down';
   $('lastCheck').textContent=LIVE.monitor&&LIVE.monitor.last_ok?LIVE.monitor.last_ok.slice(5):'—';
-  $('recentRates').innerHTML=PLAYS.map((pl,i)=>`<span class="badge ${i%2?'':'gold'}">${pl.short} 自适应命中 ${pct(LIVE.predictions[pl.name].bt.adaptive.rate,1)}</span>`).join('');
+  $('recentRates').innerHTML=PLAYS.map((pl,i)=>{const pr=LIVE.predictions[pl.name],l=liveOf(pr),b=pr.bt[l.mode]||pr.bt.adaptive;return `<span class="badge ${i%2?'':'gold'}">${pl.short} ${MODE_NAME[l.mode]||l.mode} ${pct(b.rate,1)}</span>`;}).join('');
 
   // 最近开奖
   const rows=[],n=DRAWS.length,from=Math.max(100,n-16);
-  const detailOf={};for(const pl of PLAYS)detailOf[pl.key]=buildDetail(pl.key,pl.forms,'adaptive');
+  const detailOf={};for(const pl of PLAYS)detailOf[pl.key]=buildDetail(pl.key,pl.forms,liveModeOf(pl.name));
   for(let t=n-1;t>=from;t--){
     const d=DRAWS[t],f=formsOf(d.code);
     const hitOf=pl=>(detailOf[pl.key].find(x=>x.issue===d.issue));
@@ -754,9 +770,10 @@ function renderDash(){
 function planRows(){
   const out=[];
   for(const pl of PLAYS){
-    const nx=nextPrediction(pl.key,pl.forms,'adaptive');
+    const lm=liveModeOf(pl.name);
+    const nx=nextPrediction(pl.key,pl.forms,lm);
     for(const side of ['跟投','反投']){
-      const det=buildDetail(pl.key,pl.forms,'adaptive');
+      const det=buildDetail(pl.key,pl.forms,lm);
       const sim=simulate(det,side,settingsOf());
       const st=sim.next;
       const bet=side==='反投'?OPP[nx.pred]:nx.pred;
