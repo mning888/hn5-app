@@ -278,7 +278,7 @@ canvas{display:block;width:100%;height:270px}
         <table>
           <thead><tr>
             <th>玩法</th><th>方向</th><th>下期期号</th><th>投注组合</th><th>信号</th>
-            <th class="r">连黑</th><th class="r">倍数</th><th class="r">注额</th>
+            <th class="r" title="下期这一注对应的连黑期数；倍数 = 2^连黑（封顶时另注）">倍投连黑</th><th class="r">倍数</th><th class="r">注额</th>
             <th class="r">命中返奖</th><th class="r">命中净利</th><th class="r">未中下期注额</th><th class="r">资金余额</th><th>状态</th>
           </tr></thead>
           <tbody id="planBody"></tbody>
@@ -358,7 +358,7 @@ canvas{display:block;width:100%;height:270px}
           <table>
             <thead><tr>
               <th>期号</th><th>开奖</th><th>信号组合</th><th>实际组合</th><th>投注组合</th><th>信号源</th>
-              <th class="r">倍数</th><th class="r">注额</th><th>结果</th><th class="r">本期盈亏</th><th class="r">资金</th><th class="r">连黑</th><th>备注</th>
+              <th class="r">倍数</th><th class="r">注额</th><th>结果</th><th class="r">本期盈亏</th><th class="r">资金</th><th class="r" title="本注下注前的连黑期数；倍数 = 2^连黑（封顶时另注）">连黑(注前)</th><th>备注</th>
             </tr></thead>
             <tbody id="detBody"></tbody>
           </table>
@@ -595,16 +595,18 @@ function simulate(detail,side,p){
       cycHits=0;cycStaked=0;cycMaxStake=0;cycPeak=bank;cycMaxDD=0;cycMiss=0;dayStart=bank;st=stakeFor(k);
     }
     cycMaxStake=Math.max(cycMaxStake,st);
+    const kBefore=k; // 本注下注前的连黑期数（倍数 = 2^kBefore，封顶除外）
     const before=bank;let delta,note;
     if(hit){delta=r2(st*(payout-1));bank=r2(before+delta);cycHits++;k=0;cycMiss=0;note='命中 → 下期归 1 倍';if(bustedNow)note='上轮破产，重新注入本金后命中';}
     else{delta=-st;bank=r2(before-st);k++;cycMiss=Math.max(cycMiss,k);note='未中 → 下期 ×2';
       if(pauseN>0){pauseLeft=pauseN;note='未中 → 下期 ×2，随后停投 '+pauseN+' 期';}
       if(fuseN>0&&k>=fuseN){events.push({type:'fuse',cycle,issue,miss_run:k});k=0;note='连黑 '+fuseN+' 期触发熔断 → 认亏归 1';}
       if(stopPct>0&&(dayStart-bank)>=stopPct/100*bank0){k=0;note+='；日止损触发 → 归 1';}
+      if(cap>0&&Math.pow(2,k)>cap)note='未中 → 下期 ×2（已封顶 '+cap+'×）';
     }
     cycStaked+=st;cycPeak=Math.max(cycPeak,bank);cycMaxDD=Math.max(cycMaxDD,cycPeak-bank);
     const fuses=!hit&&fuseN>0&&j>=0&&events.length&&events[events.length-1].type==='fuse'&&events[events.length-1].issue===issue;
-    rows.push({seq:j+1,cycle,issue,code:e.code,actual:e.actual,pred,bet,mode:e.mode,hit,stake:st,bank_before:r2(before),bank_after:r2(bank),delta:r2(delta),mult:r2(st/base),miss_run:hit?0:k,skipped:false,busted:bustedNow,fuse:!!fuses,note});
+    rows.push({seq:j+1,cycle,issue,code:e.code,actual:e.actual,pred,bet,mode:e.mode,hit,stake:st,bank_before:r2(before),bank_after:r2(bank),delta:r2(delta),mult:r2(st/base),miss_run:kBefore,miss_run_after:k,capped:cap>0&&Math.pow(2,kBefore)>cap,skipped:false,busted:bustedNow,fuse:!!fuses,note});
     if(cashout>0&&(bank-cycStart)>=cashout){events.push({type:'cashout',cycle,issue,profit:r2(bank-cycStart)});closeCycle(j,false,'达标收手');stopped=true;break;}
   }
   if(detail.length&&!stopped)closeCycle(detail.length-1,false,'');
@@ -618,7 +620,7 @@ function simulate(detail,side,p){
   // 下一期状态
   let nextK=k,nextPause=pauseLeft,mult=Math.min(Math.pow(2,nextK),cap>0?cap:Infinity),stake=r2(base*mult);
   if(maxStake>0)stake=Math.min(stake,maxStake);
-  const next={k:nextK,pauseLeft:nextPause,mult:Math.min(cap>0?cap:Infinity,Math.pow(2,nextK)),stake,stakeIfMiss:r2(Math.min(maxStake>0?maxStake:Infinity,base*Math.min(cap>0?cap:Infinity,Math.pow(2,nextK+1)))),bank:r2(bank),busted:stake>bank+1e-9,cycle,cycleStaked:r2(cycStaked),cycleProfit:r2(bank-cycStart),cashoutHit:cashout>0&&(bank-cycStart)>=cashout};
+  const next={k:nextK,pauseLeft:nextPause,mult:Math.min(cap>0?cap:Infinity,Math.pow(2,nextK)),capped:cap>0&&Math.pow(2,nextK)>cap,stake,stakeIfMiss:r2(Math.min(maxStake>0?maxStake:Infinity,base*Math.min(cap>0?cap:Infinity,Math.pow(2,nextK+1)))),bank:r2(bank),busted:stake>bank+1e-9,cycle,cycleStaked:r2(cycStaked),cycleProfit:r2(bank-cycStart),cashoutHit:cashout>0&&(bank-cycStart)>=cashout};
   return {summary,rows,cycles,events,next};
 }
 
@@ -711,8 +713,8 @@ function renderDash(){
       <div class="bars">${bars}</div>
       <div class="state4">
         <div class="st"><div class="k">自适应命中率</div><div class="v ${hits.rate>=0.2538?'up':''}">${pct(hits.rate,1)}<small>对 25%</small></div></div>
-        <div class="st"><div class="k">跟投连黑</div><div class="v ${nx.k>0?'down':''}">${nx.k}<small>期</small></div></div>
-        <div class="st"><div class="k">跟投本期注额</div><div class="v">${money(nx.stake)}<small>×${nx.mult}</small></div></div>
+        <div class="st"><div class="k">跟投下期连黑</div><div class="v ${nx.k>0?'down':''}">${nx.k}<small>期</small></div></div>
+        <div class="st"><div class="k">跟投本期注额</div><div class="v">${money(nx.stake)}<small>×${nx.mult}${nx.capped?' 封顶':''}</small></div></div>
         <div class="st"><div class="k">命中净利 / 未中翻倍</div><div class="v up">+${(nx.stake*(S.payout-1)).toFixed(2)}<small>/ ${money(nx.stakeIfMiss)}</small></div></div>
       </div>
       <div class="pc-foot">
@@ -776,9 +778,9 @@ function renderPlan(){
     <td><span class="badge ${r.side==='跟投'?'gold':''}">${r.side}</span></td>
     <td class="num">${r.nx.pred?nextIssueOf(LATEST.issue):''}</td>
     <td><b style="font-size:15px;letter-spacing:1px">${r.bet}</b> <span class="mut">${r.nx.pred}</span></td>
-    <td>${r.nx.modeName}${r.nx.miss_streak!==null?` <span class="mut">连黑${r.nx.miss_streak}</span>`:''}</td>
+    <td>${r.nx.modeName}${r.nx.miss_streak!==null?` <span class="mut">信号连黑${r.nx.miss_streak}</span>`:''}</td>
     <td class="r down">${r.st.k}</td>
-    <td class="r">×${r.st.mult}</td>
+    <td class="r">×${r.st.mult}${r.st.capped?' <span class="mut">封顶</span>':''}</td>
     <td class="r"><b>${money(r.st.stake)}</b></td>
     <td class="r">${money(r.payout)}</td>
     <td class="r up">+${money(r.winNet)}</td>
@@ -786,7 +788,7 @@ function renderPlan(){
     <td class="r">${money(r.st.bank)}</td>
     <td><span class="badge ${r.cls}">${r.status}</span></td>
   </tr>`).join('');
-  $('planNote').innerHTML=`赔率 ${S.payout} → 打平命中率 ${(1/S.payout*100).toFixed(2)}%；每 1 元期望亏损 ${(1-S.payout/4).toFixed(4)} 元（返还率 ${(S.payout/4*100).toFixed(1)}%）。注额 = 起投 × 2^连黑（封顶 ${S.cap||'不限'}×，单注上限 ${S.maxStake?'¥'+S.maxStake:'无'}）。资金余额 = 按当前参数从历史起点滚动模拟至今的账面余额（含破产重注），不是真实账户。`;
+  $('planNote').innerHTML=`赔率 ${S.payout} → 打平命中率 ${(1/S.payout*100).toFixed(2)}%；每 1 元期望亏损 ${(1-S.payout/4).toFixed(4)} 元（返还率 ${(S.payout/4*100).toFixed(1)}%）。注额 = 起投 × min(2^连黑, 封顶 ${S.cap||'不限'}×)${S.maxStake?'，并受单注上限 ¥'+S.maxStake+' 约束':''}。连黑 = 下期这一注之前的连续未中期数（与倍数同一口径；逐期明细里的“连黑(注前)”同理）。资金余额 = 按当前参数从历史起点滚动模拟至今的账面余额（含破产重注），不是真实账户。`;
   const nx=rows[0].nx;
   const lines=[`【河内5分彩 倍投计划】下期 ${nextIssueOf(LATEST.issue)}（最新 ${LATEST.issue}）`];
   for(const r of rows)lines.push(`${r.pl.name} ${r.side}：${r.bet}  ×${r.st.mult}  ¥${r.st.stake.toFixed(2)}（若中净+¥${r.winNet.toFixed(2)}，未中下期 ¥${r.st.stakeIfMiss.toFixed(2)}）`);
@@ -925,7 +927,7 @@ function renderBtDetail(pl){
       <td><span class="code5">${r.code.split('').map(c=>`<span>${c}</span>`).join('')}</span></td>
       <td>${r.pred} <span class="mut">${r.mode}</span></td>
       <td><b>${r.actual}</b></td><td><b>${r.bet}</b></td><td class="mut">${MODE_NAME[S.mode]||''}</td>
-      <td class="r">${r.skipped?'—':'×'+(r.mult>=1?r.mult.toFixed(r.mult%1?1:0):r.mult)}</td>
+      <td class="r">${r.skipped?'—':'×'+(r.mult>=1?r.mult.toFixed(r.mult%1?1:0):r.mult)+(!r.skipped&&r.capped?' <span class="mut">封顶</span>':'')}</td>
       <td class="r">${r.stake?money(r.stake):'—'}</td>
       <td>${r.skipped?'<span class="mut">停投</span>':(r.hit?'<span class="up">命中</span>':'<span class="down">未中</span>')}</td>
       <td class="r ${r.delta>=0?'up':'down'}">${r.delta>=0?'+':''}${money(r.delta)}</td>
