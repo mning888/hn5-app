@@ -647,9 +647,10 @@ function lcName(){return MODE_NAME[S.mode]||S.mode;}
 function refreshTop(){
   const alive=monitorAlive();
   const m0=LIVE.monitor||{}, fs0=m0.fail_streak||0, tok0=/token/i.test(String(m0.last_error||''));
-  $('monPill').className='pill '+(alive?'on':'off');
-  $('monPillTxt').textContent=alive?('监控在线 · '+(m0.last_ok?m0.last_ok.slice(11):''))
-    :(fs0>0?('抓取失败 '+fs0+' 次'+(tok0?' · token 失效':'')):'监控离线 · 请启动脚本');
+  const ok=alive&&fs0===0;
+  $('monPill').className='pill '+(ok?'on':'off');
+  $('monPillTxt').textContent=ok?('监控在线 · '+(m0.last_ok?m0.last_ok.slice(11):''))
+    :(fs0>0?('监控抓取失败 '+fs0+' 次'+(tok0?' · token 失效':'')):'监控离线 · 请启动脚本');
   $('topIssue').textContent='最新 '+LATEST.issue;
   $('topCode').textContent='开奖 '+LATEST.code.split('').join(' ')+' · '+LIVE.latest.time;
   $('sfDraws').textContent=n0(DRAWS.length);$('sfIssue').textContent=LATEST.issue;
