@@ -325,7 +325,7 @@ canvas{display:block;width:100%;height:270px}
 
       <div class="two-col" style="margin-top:14px">
         <div class="card pad0">
-          <div style="padding:13px 16px;border-bottom:1px solid var(--line)" class="card-h"><div class="t">信号源对比 <small>同参数下 7 种信号 × 跟投/反投，点击行载入</small></div></div>
+          <div style="padding:13px 16px;border-bottom:1px solid var(--line)" class="card-h"><div class="t">信号源对比 <small>同参数下 7 种信号 × 跟投/反投，按命中率从高到低自动排序，点击行载入</small></div></div>
           <div class="tbl-wrap" style="border:none;border-radius:0;max-height:420px">
             <table>
               <thead><tr><th>信号源</th><th>方向</th><th class="r">下注</th><th class="r">命中率</th><th class="r">净盈亏</th><th class="r">最大回撤</th><th class="r">最大连黑</th><th class="r">破产</th></tr></thead>
@@ -499,6 +499,11 @@ function liveOf(pr){
 }
 function liveModeOf(name){return liveOf(LIVE.predictions[name]).mode;}
 function liveLabel(lv){return (lv.manual?'手动 ':'自适应 ') + (lv.mode_name||MODE_NAME[lv.mode]||lv.mode);}
+/* 按历史回测命中率自动排序模型（高→低；同率保持原顺序） */
+function btRateOf(name,mode){const pr=LIVE.predictions[name];const b=pr&&pr.bt&&pr.bt[mode];return b&&b.trials?b.rate:-1;}
+function sortedModes(name){return ['adaptive',...MODES.map(x=>x[0])]
+  .map((m,i)=>[m,i]).sort((a,b)=>(btRateOf(name,b[0])-btRateOf(name,a[0]))||(a[1]-b[1])).map(x=>x[0]);}
+function rateTxt(r){return r<0?'—':pct(r,1);}
 
 function issueKey(i){const[a,b]=String(i).split('-');return[+a,+b];}
 function cmpIssue(a,b){const[x1,x2]=issueKey(a),[y1,y2]=issueKey(b);return x1-y1||x2-y2;}
@@ -836,7 +841,7 @@ function paramBarHTML(withMode){
   const seg=(id,items,val)=>`<div class="seg" data-seg="${id}">${items.map(([v,l])=>`<button data-v="${v}" class="${String(v)===String(val)?'on':''}">${l}</button>`).join('')}</div>`;
   return `
     ${withMode?`<div class="fld wide"><label>玩法</label>${seg('play',[['bs','前二大小'],['oe','前二单双'],['bs2','后二大小'],['oe2','后二单双']],S.play)}</div>
-    <div class="fld wide"><label>信号源</label><select data-p="mode">${MODES.map(([v,l])=>`<option value="${v}" ${v===S.mode?'selected':''}>${l}</option>`).join('')}</select></div>
+    <div class="fld wide"><label>信号源（按命中率排序）</label><select data-p="mode">${sortedModes(S.play).map(v=>`<option value="${v}" ${v===S.mode?'selected':''}>${MODE_NAME[v]||v} · ${rateTxt(btRateOf(S.play,v))}</option>`).join('')}</select></div>
     <div class="fld"><label>方向</label>${seg('side',[['跟投','跟投'],['反投','反投']],S.side)}</div>`:''}
     <div class="fld"><label>起投(元)</label><input type="number" data-p="base" value="${S.base}" step="0.1" min="0.01"></div>
     <div class="fld"><label>赔率</label><input type="number" data-p="payout" value="${S.payout}" step="0.01" min="1"></div>
@@ -911,6 +916,7 @@ function renderBtResult(){
       cmp.push({mode,side,r});
     }
   }
+  cmp.sort((a,b)=>b.r.hit_rate-a.r.hit_rate);   // 按命中率从高到低排序
   $('cmpBody').innerHTML=cmp.map(c=>`<tr data-mode="${c.mode}" data-side="${c.side}" style="cursor:pointer" class="${c.mode===S.mode&&c.side===S.side?'hlrow':''}">
     <td>${MODE_NAME[c.mode]}</td><td>${c.side==='跟投'?'<span class="badge gold">跟投</span>':'<span class="badge">反投</span>'}</td>
     <td class="r">${n0(c.r.bets)}</td><td class="r ${c.r.hit_rate>=1/S.payout?'up':''}">${pct(c.r.hit_rate,2)}</td>
