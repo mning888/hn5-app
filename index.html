@@ -44,6 +44,9 @@ button{cursor:pointer;border:none;background:none}
 .pill .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
 .pill.on .dot{background:var(--green);box-shadow:0 0 0 4px rgba(61,220,151,.14)}
 .pill.off .dot{background:var(--red);box-shadow:0 0 0 4px rgba(247,107,107,.14)}
+.stalebar{display:none;margin:0 0 14px;padding:10px 14px;border-radius:10px;border:1px solid rgba(247,107,107,.35);background:rgba(247,107,107,.08);color:#ffd7d7;font-size:12.5px;line-height:1.6}
+.stalebar.on{display:block}
+.stalebar b{color:var(--red)}
 .top-issue{text-align:right;line-height:1.25}
 .top-issue .i{font-size:13px;font-weight:700;color:var(--gold)}
 .top-issue .c{font-size:11px;color:var(--mut)}
@@ -226,6 +229,8 @@ canvas{display:block;width:100%;height:270px}
         <div><h2>下期推荐 · 走势推理</h2><div class="sub" id="dashSub">前二：万位 × 千位 · 后二：十位 × 个位 · 每次开奖后自动重算</div></div>
         <div class="row" style="align-items:center"><span class="honest" id="dashParamNote"></span></div>
       </div>
+
+      <div class="stalebar" id="staleBanner"></div>
 
       <div class="grid2" id="playCards"></div>
 
@@ -492,6 +497,7 @@ let DRAWS=(LIVE.draws||[]).map(([issue,code])=>({issue,code:String(code)})).sort
 let LATEST=DRAWS[DRAWS.length-1];
 const dateOf=issue=>issue.split('-')[0];
 const timeOf=issue=>{const[a,b]=String(issue).split('-');const d=new Date(+a.slice(0,4),+a.slice(4,6)-1,+a.slice(6,8),0,+b*5);return d.toTimeString().slice(0,5);};
+const issueMs=issue=>{const[a,b]=String(issue).split('-');return new Date(+a.slice(0,4),+a.slice(4,6)-1,+a.slice(6,8),0,+b*5).getTime();};
 const nextIssueOf=issue=>{const[a,b]=String(issue).split('-');let n=+b;if(n>=288){const d=new Date(+a.slice(0,4),+a.slice(4,6)-1,+a.slice(6,8)+1);const p=x=>String(x).padStart(2,'0');return `${d.getFullYear()}${p(d.getMonth()+1)}${p(d.getDate())}-001`;}return a+'-'+String(n+1).padStart(3,'0');};
 
 function formsOf(code){
@@ -640,8 +646,10 @@ function monitorAlive(){if(LIVE.monitor&&LIVE.monitor.alive===false)return false
 function lcName(){return MODE_NAME[S.mode]||S.mode;}
 function refreshTop(){
   const alive=monitorAlive();
+  const m0=LIVE.monitor||{}, fs0=m0.fail_streak||0, tok0=/token/i.test(String(m0.last_error||''));
   $('monPill').className='pill '+(alive?'on':'off');
-  $('monPillTxt').textContent=alive?('监控在线 · '+(LIVE.monitor&&LIVE.monitor.last_ok?LIVE.monitor.last_ok.slice(11):'')):'监控离线 · 请启动脚本';
+  $('monPillTxt').textContent=alive?('监控在线 · '+(m0.last_ok?m0.last_ok.slice(11):''))
+    :(fs0>0?('抓取失败 '+fs0+' 次'+(tok0?' · token 失效':'')):'监控离线 · 请启动脚本');
   $('topIssue').textContent='最新 '+LATEST.issue;
   $('topCode').textContent='开奖 '+LATEST.code.split('').join(' ')+' · '+LIVE.latest.time;
   $('sfDraws').textContent=n0(DRAWS.length);$('sfIssue').textContent=LATEST.issue;
@@ -660,6 +668,20 @@ function nextDrawTick(){
 /* ===================== 总览 ===================== */
 function renderDash(){
   refreshTop();
+  // 数据新鲜度告警：最新开奖已过去约 2 期（>=10 分钟）或监控抓取失败时提示原因与恢复方法
+  {
+    const m=LIVE.monitor||{}, fs=m.fail_streak||0, tokErr=/token/i.test(String(m.last_error||''));
+    const lagMin=Math.max(0,Math.floor((Date.now()-issueMs(LATEST.issue))/60000));
+    const sb=$('staleBanner');
+    if(sb){
+      if(lagMin>=10||m.alive===false||fs>0){
+        sb.className='stalebar on';
+        sb.innerHTML='⚠ <b>数据未同步</b>：最新开奖停在 <b>'+LATEST.issue+'</b>（'+LIVE.latest.time+'），已落后约 '+lagMin+' 分钟'
+          +(fs>0?'；监控抓取失败 '+fs+' 次'+(tokErr?'（接口 token 失效）':''):'')
+          +(tokErr?'。请在开着 VPN 的浏览器打开走势页，把地址栏链接复制到剪贴板，监控 30 秒内自动恢复。':'。请检查监控进程与走势页链接。');
+      }else{sb.className='stalebar';sb.innerHTML='';}
+    }
+  }
   const cards=[];
   for(const pl of PLAYS){
     const pr=LIVE.predictions[pl.name];
