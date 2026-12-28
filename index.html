@@ -500,9 +500,10 @@ function liveOf(pr){
 function liveModeOf(name){return liveOf(LIVE.predictions[name]).mode;}
 function liveLabel(lv){return (lv.manual?'手动 ':'自适应 ') + (lv.mode_name||MODE_NAME[lv.mode]||lv.mode);}
 /* 按历史回测命中率自动排序模型（高→低；同率保持原顺序） */
-function btRateOf(name,mode){const pr=LIVE.predictions[name];const b=pr&&pr.bt&&pr.bt[mode];return b&&b.trials?b.rate:-1;}
-function sortedModes(name){return ['adaptive',...MODES.map(x=>x[0])]
-  .map((m,i)=>[m,i]).sort((a,b)=>(btRateOf(name,b[0])-btRateOf(name,a[0]))||(a[1]-b[1])).map(x=>x[0]);}
+const PLAY_NAME_BY_KEY={bs:'前二大小组合',oe:'前二单双组合',bs2:'后二大小组合',oe2:'后二单双组合'};
+function btRateOf(playKey,mode){const pr=LIVE.predictions[PLAY_NAME_BY_KEY[playKey]||playKey];const b=pr&&pr.bt&&pr.bt[mode];return b&&b.trials?b.rate:-1;}
+function sortedModes(playKey){return ['adaptive','composite','trans','hot100','cold100','omission','repeat']
+  .map((m,i)=>[m,i]).sort((a,b)=>(btRateOf(playKey,b[0])-btRateOf(playKey,a[0]))||(a[1]-b[1])).map(x=>x[0]);}
 function rateTxt(r){return r<0?'—':pct(r,1);}
 
 function issueKey(i){const[a,b]=String(i).split('-');return[+a,+b];}
@@ -882,10 +883,15 @@ function runBt(){
   BT_RES=simulate(det,S.side,BT_PARAMS);
   renderBtResult();
 }
+let BT_PLAY_RENDERED=null;
 function renderBtParams(){
   $('btParams').innerHTML=paramBarHTML(true)+`<div class="fld"><label>快捷预设</label><div class="seg" id="presets">
     <button data-cap="16">保守16×</button><button data-cap="64">稳健64×</button><button data-cap="256">标准256×</button><button data-cap="1024">激进1024×</button></div></div>`;
-  bindParamBar($('btParams'),()=>{syncParamInputs();runBt();renderDash();renderPlan();});
+  BT_PLAY_RENDERED=S.play;
+  bindParamBar($('btParams'),()=>{
+    if(S.play!==BT_PLAY_RENDERED)renderBtParams();  // 换玩法后按该玩法命中率重排信号源下拉
+    syncParamInputs();runBt();renderDash();renderPlan();
+  });
   $('btParams').querySelectorAll('#presets button').forEach(b=>b.addEventListener('click',()=>{S.cap=+b.dataset.cap;saveS();syncParamInputs();renderBtParams();runBt();renderDash();renderPlan();}));
 }
 function renderBtResult(){
