@@ -491,8 +491,12 @@ const PLAYS=[
   {key:'bs2',name:'后二大小组合',short:'后二大小',group:'后二',forms:FORMS.bs},
   {key:'oe2',name:'后二单双组合',short:'后二单双',group:'后二',forms:FORMS.oe},
 ];
-const MODES=[['adaptive','自适应重预测'],['composite','综合评分'],['trans','转移矩阵'],['hot100','追热100'],['cold100','追冷100'],['omission','最大遗漏'],['repeat','重复上期']];
+const MODES=[['adaptive','自适应重预测'],['composite','综合评分'],['trans','转移矩阵'],['hot100','追热100'],['cold100','追冷100'],['omission','最大遗漏'],['repeat','重复上期'],['smart','智能预测']];
 const MODE_NAME=Object.fromEntries(MODES);
+/* 智能预测（与 combo_lib.py 同口径）：基础模型按近段滚动命中率加权投票，只用当时已知历史 */
+const SMART_BASE=['composite','trans','hot100','cold100','omission','repeat'];
+const SMART_HALFLIFE=40,SMART_LOOKBACK=240,SMART_PRIOR=20,SMART_K=12,SMART_SECOND=0.35;
+const FIXED_MODES=['composite','trans','hot100','cold100','omission','repeat','smart'];
 /* 预测模型：手动选择（config.json 的 model/models → hn_monitor 写入 predictions[*].live） */
 function liveOf(pr){
   if(pr&&pr.live&&pr.live.mode)return pr.live;
@@ -504,14 +508,14 @@ function liveLabel(lv){return (lv.manual?'手动 ':'自适应 ') + (lv.mode_name
 /* 按历史回测命中率自动排序模型（高→低；同率保持原顺序） */
 const PLAY_NAME_BY_KEY={bs:'前二大小组合',oe:'前二单双组合',bs2:'后二大小组合',oe2:'后二单双组合'};
 function btRateOf(playKey,mode){const pr=LIVE.predictions[PLAY_NAME_BY_KEY[playKey]||playKey];const b=pr&&pr.bt&&pr.bt[mode];return b&&b.trials?b.rate:-1;}
-function sortedModes(playKey){return ['adaptive','composite','trans','hot100','cold100','omission','repeat']
+function sortedModes(playKey){return ['adaptive',...FIXED_MODES]
   .map((m,i)=>[m,i]).sort((a,b)=>(btRateOf(playKey,b[0])-btRateOf(playKey,a[0]))||(a[1]-b[1])).map(x=>x[0]);}
 function rateTxt(r){return r<0?'—':pct(r,1);}
 
 /* ===================== 预测模型切换：电脑端 APP 直连监控本地接口 ===================== */
 const CTRL='http://127.0.0.1:47822';
 let CTRL_OK=null;   // null=检测中；true=可用；false=不可用（手机端 / 监控没在跑）
-const ALL_MODES=['composite','trans','hot100','cold100','omission','repeat','adaptive'];
+const ALL_MODES=[...FIXED_MODES,'adaptive'];
 function avgRateOf(m){let s=0;for(const pl of PLAYS){const r=btRateOf(pl.key,m);if(r<0)return -1;s+=r;}return s/PLAYS.length;}
 function ctlFetch(method,path,body,ms){
   const c=('AbortController' in window)?new AbortController():null;
@@ -547,16 +551,16 @@ function onModelPick(m){
   toast('正在切换预测模型…');
   ctlFetch('POST','/model',{model:m},5000).then(j=>{
     if(!j||!j.ok)throw new Error((j&&j.error)||'error');
-    toast('已切换为 '+(MODE_NAME[m]||m)+'，约 8 秒内重算生效');
+    toast('已切换为 '+(MODE_NAME[m]||m)+'，约 20 秒内重算生效');
     let tries=0;
     const tick=()=>{
       tries++;
       Promise.resolve(pollLocal()).then(()=>{
         if(PLAYS.every(pl=>liveModeOf(pl.name)===m)){renderDash();renderPlan();return;}
-        if(tries<14)setTimeout(tick,1000);else toast('已提交，但数据还未刷新（监控可能刚重启）');
+        if(tries<45)setTimeout(tick,1000);else toast('已提交，但数据还未刷新（监控可能刚重启）');
       });
     };
-    setTimeout(tick,1200);
+    setTimeout(tick,1500);
   }).catch(e=>{toast('切换失败：'+(e.message||e)+'（监控没在运行？）');});
 }
 
@@ -593,8 +597,43 @@ function calcSignals(F,forms){
   }
   return sig;
 }
+/* ===== 智能预测：基础模型按滚动命中率加权投票（与 combo_lib.smart_* 同口径） ===== */
+function smartBasePreds(F,forms){const o={};for(const m of SMART_BASE){const r=predictFrom(F,forms,m);o[m]=[r[0],r[1]];}return o;}
+function smartWeights(hits){
+  const out={};
+  for(const m of SMART_BASE){
+    const h=(hits[m]||[]).slice(-SMART_LOOKBACK),n=h.length;
+    if(!n){out[m]={rate:0.25,eff_n:0,shrunk:0.25,weight:1};continue;}
+    let sw=0,sh=0,sw2=0;
+    for(let i=0;i<n;i++){const w=Math.pow(0.5,(n-1-i)/SMART_HALFLIFE);sw+=w;sw2+=w*w;sh+=w*h[i];}
+    const r=sh/sw,neff=(sw*sw)/sw2,rs=(r*neff+0.25*SMART_PRIOR)/(neff+SMART_PRIOR);
+    out[m]={rate:r,eff_n:neff,shrunk:rs,weight:Math.exp(SMART_K*(rs-0.25))};
+  }
+  return out;
+}
+function smartPick(forms,preds,winfo){
+  const votes={},top1v={};for(const k of forms){votes[k]=0;top1v[k]=0;}
+  for(const m of SMART_BASE){
+    const pr=preds[m];if(!pr)continue;
+    const w=winfo[m].weight,p1=pr[0],p2=pr[1];
+    if(p1 in votes){votes[p1]+=w;top1v[p1]+=w;}
+    if(p2 in votes&&p2!==p1)votes[p2]+=SMART_SECOND*w;
+  }
+  const order=forms.map((k,i)=>[k,i]).sort((a,b)=>(votes[b[0]]-votes[a[0]])||(top1v[b[0]]-top1v[a[0]])||(a[1]-b[1])).map(x=>x[0]);
+  return [order[0],order[1],votes,top1v];
+}
+function smartSimHits(F,forms,warm,lookback){
+  const hits={};for(const m of SMART_BASE)hits[m]=[];
+  const N=F.length,lo=Math.max(warm||100,N-(lookback||SMART_LOOKBACK));
+  for(let t=lo;t<N;t++){
+    const preds=smartBasePreds(F.slice(0,t),forms);
+    for(const m of SMART_BASE)hits[m].push(preds[m][0]===F[t]?1:0);
+  }
+  return hits;
+}
 function predictFrom(F,forms,mode){
   if(!F.length)return[forms[0],forms[1],{}];
+  if(mode==='smart'){const winfo=smartWeights(smartSimHits(F,forms,100));const pick=smartPick(forms,smartBasePreds(F,forms),winfo);return[pick[0],pick[1],{}];}
   const last=F[F.length-1];
   const ranked=arr=>arr.map((k,i)=>[k,i]).sort((a,b)=>a[1]-b[1]).map(x=>x[0]);
   let order;
@@ -630,6 +669,14 @@ function buildDetail(playKey,forms,mode){
       const hit=p1===F[t];
       out.push({t,issue:DRAWS[t].issue,code:DRAWS[t].code,actual:F[t],pred:p1,second:p2,mode:m,hit});
       miss=hit?0:miss+1;
+    }
+  }else if(mode==='smart'){
+    const hits={};for(const m of SMART_BASE)hits[m]=[];
+    for(let t=WARM;t<F.length;t++){
+      const preds=smartBasePreds(F.slice(0,t),forms);
+      const pick=smartPick(forms,preds,smartWeights(hits));
+      out.push({t,issue:DRAWS[t].issue,code:DRAWS[t].code,actual:F[t],pred:pick[0],second:pick[1],mode,hit:pick[0]===F[t]});
+      for(const m of SMART_BASE)hits[m].push(preds[m][0]===F[t]?1:0);
     }
   }else{
     for(let t=WARM;t<F.length;t++){
@@ -970,7 +1017,7 @@ function renderBtResult(){
 
   // 对比表
   const cmp=[];
-  for(const mode of ['adaptive','composite','trans','hot100','cold100','omission','repeat']){
+  for(const mode of ['adaptive',...FIXED_MODES]){
     for(const side of ['跟投','反投']){
       const det=buildDetail(pl.key,pl.forms,mode);
       const r=simulate(det,side,BT_PARAMS).summary;
